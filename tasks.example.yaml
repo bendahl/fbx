@@ -1,0 +1,12 @@
+provisioner:
+  - name: Confirm the guest is reachable
+    bash:
+      commands:
+        - hostname
+        - id
+  - name: Install Git
+    become: true
+    bash:
+      commands:
+        - apt-get update
+        - apt-get install -y git
