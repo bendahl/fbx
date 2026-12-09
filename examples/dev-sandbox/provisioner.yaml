@@ -1,0 +1,7 @@
+# Merge this top-level key into sandbox.yaml.
+provisioner:
+  - name: Set up the development VM
+    become: true
+    script:
+      scripts:
+        - ./vm-setup.sh

@@ -1,0 +1,8 @@
+[user]
+        name = Benjamin Dahlmanns
+        email = bendahl@users.noreply.github.com
+[core]
+        editor = vim
+        autocrlf = input
+[init]
+        defaultBranch = main

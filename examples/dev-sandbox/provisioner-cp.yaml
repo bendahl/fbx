@@ -1,0 +1,16 @@
+# Merge this top-level key into sandbox.yaml.
+provisioner:
+  - name: Copy .gitconfig
+    cp:
+      from: .gitconfig
+      to: /home/ben/.gitconfig
+
+  - name: Copy ssh private key to vm
+    cp:
+      from: dev-sandbox
+      to: /home/ben/.ssh/dev-sandbox
+
+  - name: Copy ssh public key to vm
+    cp:
+      from: dev-sandbox.pub
+      to: /home/ben/.ssh/dev-sandbox.pub
