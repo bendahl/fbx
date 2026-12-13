@@ -28,10 +28,8 @@ Run upgrade while stopped. It stages the verified replacement before switching t
 ```bash
 ./fbx network create dev 172.30.240.0/29
 ./fbx image create "$RAW_IMAGE_URL" debian:13 --digest "$RAW_IMAGE_DIGEST"
-./fbx vm start dev-one --image debian:13 --network dev --ip 172.30.240.2 \
-  --cpu 2 --mem 1024 --disk 8 --user sandbox --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
-./fbx vm start dev-two --image debian:13 --network dev \
-  --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
+./fbx vm start dev-one --image debian:13 --network dev --ip 172.30.240.2 --cpu 2 --mem 1024 --disk 8 --user sandbox --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
+./fbx vm start dev-two --image debian:13 --network dev --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
 ./fbx vm list -v
 ```
 
