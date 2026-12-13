@@ -27,27 +27,31 @@ func VM(ctx context.Context, args []string) error {
 		return provisionVM(ctx, args[1:])
 	case "list":
 		fs := flags("vm list")
-		verbose := fs.Bool("v", false, "include stopped VMs and resource details")
+		verbose := fs.Bool("v", false, "include resource details")
+		all := fs.Bool("a", false, "list all VMs (including stopped VMs)")
 		if err := parse(fs, args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 0 {
-			return errors.New("usage: fbx vm list [-v]")
+			return errors.New("usage: fbx vm list [-a] [-v]")
 		}
 		res, err := manager.Call(ctx, manager.Request{Action: "vm-list"})
 		if err != nil {
 			return err
 		}
 		for _, v := range res.VMs {
+			if !*all && !v.Running {
+				continue
+			}
+			state := "stopped"
+			if v.Running {
+				state = "running"
+			}
 			switch {
 			case *verbose:
-				state := "stopped"
-				if v.Running {
-					state = "running"
-				}
 				fmt.Printf("%s\t%s\t%s\t%s\t%d CPU\t%d MiB\t%.3f GB\n", v.Name, v.ID, state, v.IP, v.Spec.CPU, v.Spec.Mem, diskSize(v.ID))
-			case v.Running:
-				fmt.Printf("%s\t%s\n", v.Name, v.ID)
+			default:
+				fmt.Printf("%s\t%s\t%s\n", v.Name, v.ID, state)
 			}
 		}
 		return nil
@@ -75,6 +79,7 @@ func VM(ctx context.Context, args []string) error {
 	}
 	return errors.New("unknown vm subcommand")
 }
+
 func diskSize(id string) float64 {
 	home, err := images.Home()
 	if err != nil {
@@ -86,6 +91,7 @@ func diskSize(id string) float64 {
 	}
 	return float64(st.Size()) / 1e9
 }
+
 func startVM(ctx context.Context, args []string) error {
 	fs := flags("vm start")
 	var overrides config.VM
