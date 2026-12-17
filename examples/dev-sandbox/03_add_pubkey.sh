@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+echo "Adding ssh key to Github"
 KEY_NAME="dev-sandbox"
 
 # Remove existing local keys

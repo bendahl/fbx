@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 
+echo "Deleting VM"
+fbx vm delete dev-one
+
+
+echo "Removing ssh key from Github"
 KEY_NAME="dev-sandbox"
 
 # Find and remove the GitHub SSH key
