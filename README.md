@@ -56,7 +56,7 @@ installation directory to your shell's `PATH`. The following commands use
 `GOBIN` when configured and the default Go binary directory otherwise.
 
 ```bash
-go install .
+./build.sh install
 go_bin=$(go env GOBIN)
 export PATH="${go_bin:-$(go env GOPATH)/bin}:$PATH"
 sudo "$(command -v fbx)" firecracker install
@@ -85,6 +85,18 @@ sudo "$(command -v fbx)" firecracker start
 The installer stages the verified replacement before switching the installed pair.
 The service binary is installed by `firecracker install`.
 See the [official Firecracker Getting Started guide](https://github.com/firecracker-microvm/firecracker/blob/main/docs/getting-started.md#getting-a-firecracker-binary) for Firecracker prerequisites and release details.
+
+### Check FBX versions
+
+Run `fbx version` to see the CLI and installed manager on separate lines.
+The manager line describes the file on disk, including after a deferred restart.
+Use `fbx firecracker version` for the Firecracker release.
+
+From a Git checkout, use `./build.sh` for a local binary or `./build.sh install`
+to install the CLI. A clean tagged build shows the tag and full commit hash.
+Development builds show `(dev)` and the nearest reachable tag, falling back
+to the commit hash when no tag is available. Plain Go builds use Go's embedded
+version and revision, which may omit the previous tag.
 
 ### Upgrade the FBX manager
 

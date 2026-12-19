@@ -20,7 +20,7 @@ func NewRootCommand() *cobra.Command {
 			return manager.Serve(cmd.Context())
 		},
 	}
-	root.AddCommand(newFirecrackerCommand(), newManagerCommand(), newVMCommand(), newImageCommand(), newNetworkCommand(), serve)
+	root.AddCommand(newFirecrackerCommand(), newManagerCommand(), newVMCommand(), newImageCommand(), newNetworkCommand(), newVersionCommand(), serve)
 	return root
 }
 
