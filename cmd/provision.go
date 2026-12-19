@@ -14,21 +14,30 @@ import (
 	"fbx/pkg/manager"
 	"fbx/pkg/provisioner"
 	"fbx/pkg/sshclient"
+
+	"github.com/spf13/cobra"
 )
 
-func provisionVM(ctx context.Context, args []string) error {
-	fs := flags("vm provision")
-	ask := fs.Bool("ask-become-pass", false, "prompt for the guest sudo password")
-	fs.BoolVar(ask, "K", false, "prompt for the guest sudo password")
+func newProvisionCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "provision <name> <taskfile>",
+		Short: "Apply or preview provisioning tasks",
+		Args:  cobra.ExactArgs(2),
+	}
+	fs := cmd.Flags()
+	ask := fs.BoolP("ask-become-pass", "K", false, "prompt for the guest sudo password")
+	hiddenBoolAlias(cmd, "K", ask)
 	identity := fs.String("identity", "", "SSH private key")
 	plan := fs.Bool("plan", false, "print tasks without executing")
-	if err := parse(fs, args); err != nil {
-		return err
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		return provisionVM(cmd, args, *ask, *plan, *identity)
 	}
-	if fs.NArg() != 2 {
-		return errors.New("usage: fbx vm provision <name> <taskfile> [--ask-become-pass]")
-	}
-	file := fs.Arg(1)
+	return cmd
+}
+
+func provisionVM(cmd *cobra.Command, args []string, ask, plan bool, identity string) error {
+	ctx := cmd.Context()
+	file := args[1]
 	var cfg struct {
 		Provisioner []config.ProvisionerStep `yaml:"provisioner"`
 	}
@@ -39,17 +48,17 @@ func provisionVM(ctx context.Context, args []string) error {
 		return errors.New("no provisioner steps configured")
 	}
 	var opts provisioner.Options
-	if !*plan {
-		res, err := manager.Call(ctx, manager.Request{Action: "vm-get", Name: fs.Arg(0)})
+	if !plan {
+		res, err := manager.Call(ctx, manager.Request{Action: "vm-get", Name: args[0]})
 		if err != nil {
 			return err
 		}
 		if !res.VM.Running {
 			return errors.New("VM is stopped")
 		}
-		opts.Remote = sshclient.Client{User: res.VM.Spec.User, IP: res.VM.IP, Identity: *identity}
+		opts.Remote = sshclient.Client{User: res.VM.Spec.User, IP: res.VM.IP, Identity: identity}
 		for _, step := range cfg.Provisioner {
-			if *ask && step.Become {
+			if ask && step.Become {
 				opts.Password, err = readPassword()
 				if err != nil {
 					return err
@@ -89,7 +98,7 @@ func provisionVM(ctx context.Context, args []string) error {
 		}
 		tasks = append(tasks, task)
 	}
-	if !*plan {
+	if !plan {
 		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		for {
@@ -105,11 +114,11 @@ func provisionVM(ctx context.Context, args []string) error {
 	}
 	for i, task := range tasks {
 		step := cfg.Provisioner[i]
-		fmt.Printf("> %q (become=%t)\n", step.Name, step.Become)
-		if *plan {
-			err = task.Plan(ctx, os.Stdout)
+		fmt.Fprintf(cmd.OutOrStdout(), "> %q (become=%t)\n", step.Name, step.Become)
+		if plan {
+			err = task.Plan(ctx, cmd.OutOrStdout())
 		} else {
-			err = task.Apply(ctx, os.Stdout, os.Stderr)
+			err = task.Apply(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", step.Name, err)

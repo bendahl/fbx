@@ -1,24 +1,48 @@
-# Development Sandbox Example
-This folder contains a complete example showing the declarative creation and provioning of a vm.
-To ease setup and cleanup, numbered bash scripts (00_ thru 99_) have been included for your convenience.
-These scripts contain the commands that a user would typically execute to perform the required steps.
+# Development sandbox
 
+[Install FBX](../../README.md#install-on-the-host) and sign in again after
+joining the FBX group. Run the scripts from `examples/dev-sandbox` so their
+relative paths resolve correctly.
 
-This is what each script does:
+## Create and provision the VM
 
-- **00_start_firecracker.sh:** Start the management daemon (you will be prompted for your password)
-- **01_create.sh:** Create a new vm based on the configuration contained in `dev-vm.yaml`. Note that the local user's ssh pubkey is added via the command line and not in the configuration. 
-- **02_provision.sh:** Execute vm provisioning based on the configuration `provisioner.yaml` and ask for the guest user's sudo password.
-- **03_add_pubkey.sh:** Creates a new ssh key pair and adds the public key to your Github account using the gh client. The keypair is then uploaded to the VM. This is useful if you want to be able to properly work with your Github repos in your dev sandbox.
-- **99_cleanup.sh:** Deletes the development sandbox and removes the newly-created ssh key from your Github account to ensure that a leaked key doesn't pose a permanent risk.
+1. Review [dev-vm.yaml](dev-vm.yaml). It uses a Debian amd64 image. For an
+   arm64 host, choose a compatible arm64 image. Adjust the subnet and guest
+   resources for your host.
+2. Run `./00_start_firecracker.sh` to start the manager. Systemd may require
+   authorization.
+3. Run `./01_create.sh` to start `dev-one`. The script passes your local
+   Ed25519 public key to `--ssh-pubkey`. Adjust the public key path in the
+   script if necessary. The example uses a bcrypt hash for a test password.
+   To generate a new sudo password, omit `password` before creating the VM.
+   FBX displays the generated password once when it creates the disk.
+4. Run `./02_provision.sh` and enter the guest sudo password when prompted.
+   The [provisioning tasks](provisioner.yaml) run [vm-setup.sh](vm-setup.sh)
+   to install development tools.
 
+Set `user` in the YAML file before creating the VM to choose a different
+guest account. Guest file transfers use paths relative to that account's
+home directory. To supply your own password, set `password` to a bcrypt
+hash in a private configuration file and pass that file to `--config`.
+You can generate a hash interactively with `mkpasswd -m bcrypt`.
 
-*INFO: The dev-sandbox user's password is set to "test". Use this if you need to become root (sudo) on the guest. In a production envrionment you would want to use a different password, however...*
+FBX reuses saved settings when you restart a VM. Deleting and recreating
+the VM applies a new definition and removes the old writable disk.
 
-## Changing the Guest VM Configuration
-The guest's configuration can be altered by editing `dev-vm.yaml`. 
-If you would like to change the username, simply change the `user:` parameter.
-To set a more secure password, set `password:` to another value. 
-The password should be provided as a bcrypt hash. 
-Use `mkpasswd -m bcrypt` to create a password hash.
-For more configuration options see the provided yaml file.
+## Optional GitHub access
+
+With the GitHub CLI (`gh`) installed on the host, run `./03_add_pubkey.sh`.
+It creates a key pair in this directory, signs in to GitHub and replaces
+any GitHub SSH keys titled `dev-sandbox`. It also replaces local key files
+with that name. Keep the generated private key out of version control.
+
+The [copy tasks](provisioner-cp.yaml) upload the key pair, SSH configuration
+and example Git configuration to the guest. The example uses a fictional
+Git identity. Set your own identity inside the guest before committing.
+
+## Cleanup
+
+Run `./99_cleanup.sh` to delete `dev-one` and its disk, remove GitHub keys
+titled `dev-sandbox` and delete local files matching `dev-sandbox*`.
+If you skipped GitHub setup, use `fbx vm delete dev-one` to remove just the VM
+and its disk. The registered network and image remain available for reuse.

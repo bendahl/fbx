@@ -1,69 +1,79 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 
 	"fbx/pkg/config"
 	"fbx/pkg/images"
+
+	"github.com/spf13/cobra"
 )
 
-func Image(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: fbx image <list|create|delete>")
+func newImageCommand() *cobra.Command {
+	group := commandGroup("image", "Manage VM image templates")
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List registered image templates",
+		Args:  cobra.NoArgs,
+		RunE:  listImages,
 	}
-	fs := flags("image " + args[0])
-	switch args[0] {
-	case "list":
-		if len(args) != 1 {
-			return errors.New("usage: fbx image list")
-		}
-		names, err := images.List()
-		if err != nil {
-			return err
-		}
-		home, err := images.Home()
-		if err != nil {
-			return err
-		}
-		for _, n := range names {
-			fmt.Printf("%s\t%s\n", n, filepath.Join(home, "images", n, "kernel"))
-		}
-		return nil
-	case "create":
-		digest := fs.String("digest", "", "expected image digest (sha256:, sha512:, md5:)")
-		if err := parse(fs, args[1:]); err != nil {
-			return err
-		}
-		if fs.NArg() != 2 {
-			return errors.New("usage: fbx image create <source-url> <name>:<tag> [--digest digest]")
-		}
-		return images.Create(ctx, fs.Arg(1), config.Image{URL: fs.Arg(0), Digest: *digest})
-	case "delete":
-		all := fs.Bool("all", false, "delete every registered image")
-		if err := parse(fs, args[1:]); err != nil {
-			return err
-		}
-		if *all && fs.NArg() == 0 {
-			if err := confirm("images"); err != nil {
-				return err
-			}
-			names, err := images.List()
-			if err != nil {
-				return err
-			}
-			var result error
-			for _, n := range names {
-				result = errors.Join(result, images.Delete(n))
-			}
-			return result
-		}
-		if !*all && fs.NArg() == 1 {
-			return images.Delete(fs.Arg(0))
-		}
-		return errors.New("usage: fbx image delete <name>:<tag> | --all")
+
+	var digest string
+	create := &cobra.Command{
+		Use:   "create <source-url> <name>:<tag>",
+		Short: "Register an image template",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return images.Create(cmd.Context(), args[1], config.Image{URL: args[0], Digest: digest})
+		},
 	}
-	return errors.New("unknown image subcommand")
+	create.Flags().StringVar(&digest, "digest", "", "expected image digest (sha256:, sha512:, md5:)")
+
+	var all bool
+	remove := &cobra.Command{
+		Use:   "delete [name:tag]",
+		Short: "Delete registered image templates",
+		Args:  nameOrAll(&all),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if all {
+				return deleteAllImages(cmd)
+			}
+			return images.Delete(args[0])
+		},
+	}
+	remove.Flags().BoolVar(&all, "all", false, "delete every registered image")
+	group.AddCommand(list, create, remove)
+	return group
+}
+
+func listImages(cmd *cobra.Command, _ []string) error {
+	names, err := images.List()
+	if err != nil {
+		return err
+	}
+	home, err := images.Home()
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", name, filepath.Join(home, "images", name, "kernel"))
+	}
+	return nil
+}
+
+func deleteAllImages(cmd *cobra.Command) error {
+	if err := confirm(cmd, "images"); err != nil {
+		return err
+	}
+	names, err := images.List()
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, name := range names {
+		result = errors.Join(result, images.Delete(name))
+	}
+	return result
 }

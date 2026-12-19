@@ -1,8 +1,6 @@
 package cmd
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,35 +8,55 @@ import (
 
 	"fbx/pkg/host"
 	"fbx/pkg/release"
+
+	"github.com/spf13/cobra"
 )
 
-func Firecracker(ctx context.Context, args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: fbx firecracker <status|install|upgrade|start|stop|version>")
-	}
-	switch args[0] {
-	case "status":
-		status, err := release.Status(ctx)
-		if err == nil {
-			fmt.Println(status)
-		}
+func newFirecrackerCommand() *cobra.Command {
+	group := commandGroup("firecracker", "Manage Firecracker and the FBX service")
+	group.AddCommand(
+		&cobra.Command{
+			Use: "status", Short: "Show the FBX service status", Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				status, err := release.Status(cmd.Context())
+				if err == nil {
+					fmt.Fprintln(cmd.OutOrStdout(), status)
+				}
+				return err
+			},
+		},
+		&cobra.Command{
+			Use: "version", Short: "Show the installed Firecracker version", Args: cobra.NoArgs,
+			Run: func(cmd *cobra.Command, _ []string) {
+				fmt.Fprintln(cmd.OutOrStdout(), getFirecrackerVersion())
+			},
+		},
+		&cobra.Command{
+			Use: "install", Short: "Install Firecracker and the FBX service", Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return release.Install(cmd.Context(), false)
+			},
+		},
+		&cobra.Command{
+			Use: "upgrade", Short: "Upgrade Firecracker and the jailer", Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return release.Install(cmd.Context(), true)
+			},
+		},
+		&cobra.Command{Use: "start", Short: "Start the FBX service", Args: cobra.NoArgs, RunE: runService},
+		&cobra.Command{Use: "stop", Short: "Stop the FBX service", Args: cobra.NoArgs, RunE: runService},
+	)
+	return group
+}
+
+func runService(cmd *cobra.Command, _ []string) error {
+	path, err := host.Tool("systemctl")
+	if err != nil {
 		return err
-	case "install", "upgrade":
-		return release.Install(ctx, args[0] == "upgrade")
-	case "start", "stop":
-		path, err := host.Tool("systemctl")
-		if err != nil {
-			return err
-		}
-		cmd := exec.CommandContext(ctx, path, args[0], release.Service)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		return cmd.Run()
-	case "version":
-		fmt.Println(getFirecrackerVersion())
-		return nil
-	default:
-		return errors.New("unknown firecracker subcommand")
 	}
+	process := exec.CommandContext(cmd.Context(), path, cmd.Name(), release.Service)
+	process.Stdin, process.Stdout, process.Stderr = cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
+	return process.Run()
 }
 
 func getFirecrackerVersion() string {

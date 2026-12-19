@@ -1,6 +1,6 @@
 [user]
-        name = Benjamin Dahlmanns
-        email = bendahl@users.noreply.github.com
+        name = Example Developer
+        email = developer@example.com
 [core]
         editor = vim
         autocrlf = input

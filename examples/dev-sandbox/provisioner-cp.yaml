@@ -2,19 +2,19 @@ provisioner:
   - name: Copy .gitconfig
     cp:
       from: .gitconfig
-      to: /home/ben/.gitconfig
+      to: ./.gitconfig
 
-  - name: Copy ssh private key to vm
+  - name: Copy SSH private key to VM
     cp:
       from: dev-sandbox
-      to: /home/ben/.ssh/dev-sandbox
+      to: ./.ssh/dev-sandbox
 
-  - name: Copy ssh public key to vm
+  - name: Copy SSH public key to VM
     cp:
       from: dev-sandbox.pub
-      to: /home/ben/.ssh/dev-sandbox.pub
+      to: ./.ssh/dev-sandbox.pub
 
-- name: Copy ssh config to vm
+  - name: Copy SSH config to VM
     cp:
       from: config
-      to: /home/ben/.ssh/config
+      to: ./.ssh/config

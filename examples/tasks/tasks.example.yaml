@@ -1,28 +1,24 @@
 provisioner:
-  # This task will execute the listed commands on the target vm
   - name: Confirm the guest is reachable
     bash:
       commands:
         - hostname
         - id
 
-  # This task will upload the scipts listed below to the target vm and execute them
-  # Note that if "become: true" is set, you need to provide the vm user's sudo password
-  # To be prompted for this, add --ask-become-pass or -K to the provision command
-  - name: Enable ip forwarding on target vm
+  # Use --ask-become-pass or -K to prompt for the guest sudo password.
+  - name: Enable IPv4 forwarding on the guest
     become: true
     script:
       scripts:
         - ./ipforward.sh
 
-  # This task will download the .bashrc file from the guest vm to the host vm's /temp dir
-  - name: Download .bashrc from vm
+  - name: Download .bashrc from the guest
     download:
-      from: /home/ben/.bashrc
+      from: .bashrc
       to: /tmp
-      
-  # This task uploads the .vimrc file of the user ben from the host machine to the guest vm
-  - name: Upload .vimrc to vm
+
+  - name: Upload .vimrc to the guest
     cp:
-      from: /home/ben/.vimrc
-      to: /home/ben
+      # Replace this example path with the host's Vim configuration path.
+      from: /home/example/.vimrc
+      to: .vimrc

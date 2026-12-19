@@ -18,7 +18,7 @@ privileged interface. Section 10 gives concrete checks for these goals.
 - **Guest** — Raw ext4 filesystem or raw disk containing an ext4 root, with a
   compatible kernel and initramfs in `/boot`. Guest setup relies on cloud-init
   NoCloud, OpenSSH and sudo. The host uses e2fsprogs and xorriso.
-- **Implementation** — Go 1.25, standard-library flags and tests, YAML v4
+- **Implementation** — Go 1.25, Cobra commands and flags, standard-library tests, YAML v4
   for configuration and `golang.org/x/crypto/bcrypt` for password hashing.
   See [AGENTS.md](AGENTS.md) for development rules and [README.md](README.md)
   for installation and usage.
@@ -60,7 +60,7 @@ memory. Each VM has its own writable copy of a reusable image template.
 
 | Source | Responsibility |
 | --- | --- |
-| `main.go`, `cmd/` | Route commands, parse flags, prompt the user and report results. |
+| `main.go`, `cmd/` | Execute the Cobra command tree, which defines flags, help and shell completion. Handle prompts and results. |
 | `pkg/config` | Decode strict YAML, apply defaults and validate settings and task types. |
 | `pkg/release` | Install the service and verified binaries. Switch the active Firecracker and jailer pair during upgrade. |
 | `pkg/virtualmachine` | Coordinate client-side lookup, reservation, staging and launch. |
@@ -82,8 +82,9 @@ sequenceDiagram
     participant F as Jailed Firecracker
     C->>M: Look up VM by name
     alt New VM
-        C->>C: Resolve image and validate SSH key
+        C->>C: Resolve image
         C->>M: Register referenced network if supplied
+        C->>C: Validate SSH public key
         C->>M: Reserve VM
         M->>M: Save ID, MAC, IP and settings
         M-->>C: Return reservation
@@ -142,7 +143,7 @@ stateDiagram-v2
 
 ### 7.1 Host and network
 
-The on-demand `fbx.service` runs in a private mount namespace. Each named
+The administrator or an authorized user starts `fbx.service` explicitly. It runs in a private mount namespace. Each named
 subnet has one host bridge, created on first use. Multiple guests can share it.
 
 ```mermaid

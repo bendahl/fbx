@@ -20,7 +20,7 @@ FBX is a Go CLI and systemd service for managing local Firecracker microVMs on a
 
 - Follow [Effective Go](https://go.dev/doc/effective_go) and the [Go Proverbs](https://go-proverbs.github.io/). Apply SOLID principles through focused packages, small interfaces and explicit dependencies.
 - Keep changes focused. Reuse existing validation, configuration types and lifecycle logic. Handle partial failures and retries, especially where operations span the manager and CLI.
-- Use the standard library's `flag` package for commands and flags. Follow the established FBX parsing conventions modeled on `github.com/bendahl/tnt` and `github.com/bendahl/represent`.
+- Use `github.com/spf13/cobra` for all commands, subcommands and flags. Use Cobra's built-in help, usage and shell completion features.
 - Add unit tests alongside new functionality. Cover edge cases, failure paths and regressions. Use Go's standard testing tools. Aim for at least 80% statement coverage.
 - Keep unit tests runnable in ordinary Linux containers without root, KVM or a running systemd instance. Make host integration tests explicitly opt-in. Record skipped checks.
 

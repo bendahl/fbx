@@ -16,11 +16,10 @@ vm:
     cpu: 4
     mem: 4096
     disk: 20
-    user: ben
-    # Omit password to generate a bcrypt hash and display the password once.
+    user: sandbox
+    # Omit password to generate a guest sudo password and display it once.
     password: '$2b$05$zYDpeaZOd/llYcCTP1wIBO.VTOvkfeqc3qPioMLuURppJ707NH17S'
-    # Add your SSH pubkey below - note that in the example this value is set via the commandline
-    #ssh_pubkey: ''
+    # 01_create.sh supplies the SSH public key via --ssh-pubkey.
   # dev-two:
   #   image: debian:13
   #   network: dev

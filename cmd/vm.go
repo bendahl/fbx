@@ -1,9 +1,7 @@
 package cmd
 
 import (
-	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"maps"
 	"os"
@@ -14,70 +12,78 @@ import (
 	"fbx/pkg/images"
 	"fbx/pkg/manager"
 	"fbx/pkg/virtualmachine"
+
+	"github.com/spf13/cobra"
 )
 
-func VM(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: fbx vm <list|start|stop|delete|provision>")
+func newVMCommand() *cobra.Command {
+	group := commandGroup("vm", "Manage and provision virtual machines")
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List virtual machines",
+		Args:  cobra.NoArgs,
 	}
-	switch args[0] {
-	case "start":
-		return startVM(ctx, args[1:])
-	case "provision":
-		return provisionVM(ctx, args[1:])
-	case "list":
-		fs := flags("vm list")
-		verbose := fs.Bool("v", false, "include resource details")
-		all := fs.Bool("a", false, "list all VMs (including stopped VMs)")
-		if err := parse(fs, args[1:]); err != nil {
-			return err
-		}
-		if fs.NArg() != 0 {
-			return errors.New("usage: fbx vm list [-a] [-v]")
-		}
-		res, err := manager.Call(ctx, manager.Request{Action: "vm-list"})
-		if err != nil {
-			return err
-		}
-		for _, v := range res.VMs {
-			if !*all && !v.Running {
-				continue
-			}
-			state := "stopped"
-			if v.Running {
-				state = "running"
-			}
-			switch {
-			case *verbose:
-				fmt.Printf("%s\t%s\t%s\t%s\t%d CPU\t%d MiB\t%.3f GB\n", v.Name, v.ID, state, v.IP, v.Spec.CPU, v.Spec.Mem, diskSize(v.ID))
-			default:
-				fmt.Printf("%s\t%s\t%s\n", v.Name, v.ID, state)
-			}
-		}
-		return nil
-	case "stop", "delete":
-		fs := flags("vm " + args[0])
-		r := manager.Request{Action: "vm-" + args[0]}
-		fs.BoolVar(&r.All, "all", false, "select all VMs")
-		if err := parse(fs, args[1:]); err != nil {
-			return err
-		}
-		if !r.All && fs.NArg() == 1 {
-			r.Name = fs.Arg(0)
-		} else if !r.All || fs.NArg() != 0 {
-			return fmt.Errorf("usage: fbx vm %s <name> | --all", args[0])
-		}
-		res, err := manager.Call(ctx, r)
-		for _, v := range res.VMs {
-			base, e := images.Home()
-			if e == nil {
-				e = os.RemoveAll(filepath.Join(base, "vms", v.ID))
-			}
-			err = errors.Join(err, e)
-		}
+	verbose := list.Flags().BoolP("verbose", "v", false, "include resource details")
+	all := list.Flags().BoolP("all", "a", false, "include stopped VMs")
+	hiddenBoolAlias(list, "a", all)
+	hiddenBoolAlias(list, "v", verbose)
+	list.RunE = func(cmd *cobra.Command, _ []string) error {
+		return listVMs(cmd, *all, *verbose)
+	}
+	group.AddCommand(
+		list, newStartCommand(), newProvisionCommand(),
+		newVMSelectionCommand("stop", "Stop virtual machines"),
+		newVMSelectionCommand("delete", "Delete virtual machines and their disks"),
+	)
+	return group
+}
+
+func listVMs(cmd *cobra.Command, all, verbose bool) error {
+	res, err := manager.Call(cmd.Context(), manager.Request{Action: "vm-list"})
+	if err != nil {
 		return err
 	}
-	return errors.New("unknown vm subcommand")
+	for _, v := range res.VMs {
+		if !all && !v.Running {
+			continue
+		}
+		state := "stopped"
+		if v.Running {
+			state = "running"
+		}
+		if verbose {
+			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%s\t%d CPU\t%d MiB\t%.3f GB\n", v.Name, v.ID, state, v.IP, v.Spec.CPU, v.Spec.Mem, diskSize(v.ID))
+		} else {
+			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", v.Name, v.ID, state)
+		}
+	}
+	return nil
+}
+
+func newVMSelectionCommand(action, description string) *cobra.Command {
+	var all bool
+	command := &cobra.Command{
+		Use:   action + " [name]",
+		Short: description,
+		Args:  nameOrAll(&all),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			request := manager.Request{Action: "vm-" + action, All: all}
+			if !all {
+				request.Name = args[0]
+			}
+			res, err := manager.Call(cmd.Context(), request)
+			for _, v := range res.VMs {
+				base, e := images.Home()
+				if e == nil {
+					e = os.RemoveAll(filepath.Join(base, "vms", v.ID))
+				}
+				err = errors.Join(err, e)
+			}
+			return err
+		},
+	}
+	command.Flags().BoolVar(&all, "all", false, "select all VMs")
+	return command
 }
 
 func diskSize(id string) float64 {
@@ -92,8 +98,14 @@ func diskSize(id string) float64 {
 	return float64(st.Size()) / 1e9
 }
 
-func startVM(ctx context.Context, args []string) error {
-	fs := flags("vm start")
+func newStartCommand() *cobra.Command {
+	command := &cobra.Command{
+		Use:     "start [name]",
+		Short:   "Start virtual machines",
+		Long:    "Start one VM by name or use --all with --config to start every VM in a YAML file. Per-VM flags override YAML settings for a new VM.",
+		Example: "  fbx vm start dev --config machines.yaml\n  fbx vm start --all --config machines.yaml",
+	}
+	fs := command.Flags()
 	var overrides config.VM
 	all := fs.Bool("all", false, "start all VMs in the config")
 	file := fs.String("config", "", "YAML configuration")
@@ -106,34 +118,35 @@ func startVM(ctx context.Context, args []string) error {
 	fs.StringVar(&overrides.User, "user", "", "guest SSH user")
 	fs.StringVar(&overrides.Password, "password", "", "guest bcrypt password hash")
 	fs.StringVar(&overrides.SSHKey, "ssh-pubkey", "", "authorized OpenSSH public key")
-	if err := parse(fs, args); err != nil {
-		return err
+	command.Args = nameOrAll(all)
+	command.RunE = func(cmd *cobra.Command, args []string) error {
+		return startVM(cmd, args, *all, *file, overrides)
 	}
-	if (!*all && fs.NArg() != 1) || (*all && (fs.NArg() != 0 || *file == "")) {
-		return errors.New("usage: fbx vm start <name> [flags] | --all --config <file>")
+	return command
+}
+
+func startVM(cmd *cobra.Command, names []string, all bool, file string, overrides config.VM) error {
+	fs := cmd.Flags()
+	if all && file == "" {
+		return errors.New("--all requires --config")
+	}
+	if all {
+		for _, name := range []string{"image", "network", "ip", "cpu", "mem", "disk", "user", "password", "ssh-pubkey"} {
+			if fs.Changed(name) {
+				return errors.New("per-VM flags cannot be combined with --all")
+			}
+		}
 	}
 	var cfg config.File
-	if *file != "" {
-		if err := config.Load(*file, &cfg); err != nil {
+	if file != "" {
+		if err := config.Load(file, &cfg); err != nil {
 			return err
 		}
 	}
-	if *all && len(cfg.VM) == 0 {
+	if all && len(cfg.VM) == 0 {
 		return errors.New("config contains no VMs")
 	}
-	if *all {
-		var override bool
-		fs.Visit(func(f *flag.Flag) {
-			if f.Name != "all" && f.Name != "config" {
-				override = true
-			}
-		})
-		if override {
-			return errors.New("per-VM flags cannot be combined with --all")
-		}
-	}
-	names := []string{fs.Arg(0)}
-	if *all {
+	if all {
 		names = slices.Sorted(maps.Keys(cfg.VM))
 	}
 	for _, name := range names {
@@ -141,29 +154,34 @@ func startVM(ctx context.Context, args []string) error {
 			return fmt.Errorf("invalid VM name %q", name)
 		}
 		spec := cfg.VM[name]
-		fs.Visit(func(f *flag.Flag) {
-			switch f.Name {
-			case "image":
-				spec.Image = overrides.Image
-			case "network":
-				spec.Network = overrides.Network
-			case "ip":
-				spec.IP = overrides.IP
-			case "cpu":
-				spec.CPU = overrides.CPU
-			case "mem":
-				spec.Mem = overrides.Mem
-			case "disk":
-				spec.Disk = overrides.Disk
-			case "user":
-				spec.User = overrides.User
-			case "password":
-				spec.Password = overrides.Password
-			case "ssh-pubkey":
-				spec.SSHKey = overrides.SSHKey
-			}
-		})
-		if err := virtualmachine.Start(ctx, name, spec, cfg); err != nil {
+		if fs.Changed("image") {
+			spec.Image = overrides.Image
+		}
+		if fs.Changed("network") {
+			spec.Network = overrides.Network
+		}
+		if fs.Changed("ip") {
+			spec.IP = overrides.IP
+		}
+		if fs.Changed("cpu") {
+			spec.CPU = overrides.CPU
+		}
+		if fs.Changed("mem") {
+			spec.Mem = overrides.Mem
+		}
+		if fs.Changed("disk") {
+			spec.Disk = overrides.Disk
+		}
+		if fs.Changed("user") {
+			spec.User = overrides.User
+		}
+		if fs.Changed("password") {
+			spec.Password = overrides.Password
+		}
+		if fs.Changed("ssh-pubkey") {
+			spec.SSHKey = overrides.SSHKey
+		}
+		if err := virtualmachine.Start(cmd.Context(), name, spec, cfg); err != nil {
 			return fmt.Errorf("start %s: %w", name, err)
 		}
 	}

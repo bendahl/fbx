@@ -1,7 +1,4 @@
-# Example Configurations
-The following directories contain examples that showcase the usage of fbx.
-A complete end-to-end vm setup is included in the `dev-sandbox` directory. 
-Simply execute the numbered shell scripts in order to provision and later clean up a development vm.
+# FBX examples
 
-
-The `tasks` directory contains an example file showing the use of the different provisioners available and how to use them in custom task definitions.
+- [Development sandbox](dev-sandbox/README.md) walks through VM creation, provisioning, optional GitHub access and cleanup.
+- [Provisioning tasks](tasks/README.md) shows how to preview and run Bash commands, scripts, uploads and downloads.

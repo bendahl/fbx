@@ -1,15 +1,91 @@
 package cmd
 
-import "testing"
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func execute(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	root := NewRootCommand()
+	var output bytes.Buffer
+	root.SetOut(&output)
+	root.SetErr(&output)
+	root.SetIn(strings.NewReader("n\n"))
+	root.SetArgs(args)
+	err := root.Execute()
+	return output.String(), err
+}
 
 func TestFlagsAfterVMName(t *testing.T) {
-	fs := flags("vm start")
-	cpu := fs.Int("cpu", 2, "")
-	image := fs.String("image", "", "")
-	if err := parse(fs, []string{"dev", "--cpu", "4", "--image=debian:13"}); err != nil {
+	root := NewRootCommand()
+	root.SetArgs([]string{"vm", "start", "dev", "--cpu", "4", "--image=debian:13", "--help"})
+	root.SetOut(new(bytes.Buffer))
+	cmd, err := root.ExecuteC()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if fs.Arg(0) != "dev" || *cpu != 4 || *image != "debian:13" {
-		t.Fatalf("got %v, %d, %s", fs.Args(), *cpu, *image)
+	fs := cmd.Flags()
+	cpu, err := fs.GetInt("cpu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := fs.GetString("image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fs.Arg(0) != "dev" || cpu != 4 || image != "debian:13" {
+		t.Fatalf("got %v, %d, %s", fs.Args(), cpu, image)
+	}
+}
+
+func TestGeneratedHelpAndCompletion(t *testing.T) {
+	for _, test := range []struct {
+		args string
+		want string
+	}{
+		{"--help", "Available Commands:"},
+		{"help vm start", "--ssh-pubkey"},
+		{"vm list -av --help", "-a, --all"},
+		{"vm list --a --v --help", "-v, --verbose"},
+		{"vm provision -K --help", "-K, --ask-become-pass"},
+		{"firecracker --help", "upgrade"},
+		{"image create --help", "--digest"},
+		{"network delete --help", "--all"},
+		{"completion bash", "__start_fbx"},
+		{"__complete vm start --c", "--cpu"},
+	} {
+		t.Run(test.args, func(t *testing.T) {
+			output, err := execute(t, strings.Fields(test.args)...)
+			if err != nil || !strings.Contains(output, test.want) || strings.Contains(output, "__serve") {
+				t.Fatalf("unexpected result %v: %s", err, output)
+			}
+		})
+	}
+}
+
+func TestInvalidCommands(t *testing.T) {
+	for _, args := range []string{
+		"vm unknown", "image list extra", "network create missing", "firecracker start extra",
+		"vm start", "vm start --all", "vm start --all --config missing --cpu 2",
+		"vm stop dev --all", "vm delete dev --all", "vm provision dev", "vm list --cpu 2",
+		"image delete", "network delete dev --all",
+	} {
+		t.Run(args, func(t *testing.T) {
+			output, err := execute(t, strings.Fields(args)...)
+			if err == nil || !strings.Contains(output, "Usage:") {
+				t.Fatalf("expected usage error, got %v: %s", err, output)
+			}
+		})
+	}
+}
+
+func TestBulkDeleteConfirmation(t *testing.T) {
+	for _, group := range []string{"image", "network"} {
+		output, err := execute(t, group, "delete", "--all")
+		if err == nil || err.Error() != "cancelled" || !strings.Contains(output, "Delete all") {
+			t.Fatalf("expected cancellation for %s, got %v: %s", group, err, output)
+		}
 	}
 }

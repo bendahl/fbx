@@ -1,97 +1,115 @@
-# FBX - Firecracker Sandboxes for your Dev Workloads
+# FBX — Firecracker sandboxes for development
 
-FBX orchestrates jailed Firecracker microVMs on a Linux host.
-VMs, images and networks can be managed directly via commands or declaratively, via yaml files.
-This way, fbx simplifies the managment of local micro VM clusters.
-Use it to quickly spin up a local dev-cluster, sandbox your agents securely or simply have fun with lightweight virtualization.
-The design of this tool is heavily inspired by tools like [Docker](https://www.docker.com/), [Vagrant](https://developer.hashicorp.com/vagrant) and [Ansible](https://docs.ansible.com/projects/ansible/latest/index.html).
+FBX manages jailed Firecracker microVMs on a Linux host. Define VMs, images
+and networks with CLI commands or YAML files. You can use FBX to run a local
+development cluster or isolate workloads in lightweight VMs. The design draws
+on [Docker](https://www.docker.com/), [Vagrant](https://developer.hashicorp.com/vagrant)
+and [Ansible](https://www.ansible.com/).
 
-Technically, fbx consists of two parts: A management server and a cli.
-The managment server is running as a systemd service that can be started on demand (the fbx cli handles this for you - no need to interact with systemd directly).
-The server owns the control plane.
-Each running VM has its own jailed Firecracker process, Firecracker API socket, writable disk and TAP.
-VMs can be assigned to subnets that can be created via fbx.
-VMs on the same named subnet share one bridge and can reach each other directly.
+The CLI prepares images and provisions guests. The manager runs as a systemd
+service and controls host resources. Start it with `fbx firecracker start`
+before managing networks or VMs. Each running VM has its own jailed Firecracker
+process, API socket, writable disk and TAP device. VMs on the same named
+subnet share a bridge and can reach each other directly.
+
+## Help and Bash completion
+
+Run `fbx --help` to list commands and `fbx help vm start` to see startup flags and examples.
+With `bash-completion` installed, load completions in the current Bash session with
+`source <(fbx completion bash)`.
 
 ## Install on the host
 
-This section explains the prerequisites for both, host and guest.
-Most requirements should be met out of the box by modern Linux distributions and require no extra configuration.
-The packages listed below are mostly required to handle image preparation for the micro VM setup.
-
 ### Prerequisites
 
-- Supported Operating Systems:
+- Supported host architectures
     - Linux amd64
     - Linux arm64
 - Go: 1.25+
-- KVM accessible on host
+- KVM and TUN/TAP available on the host
 - systemd
 - cgroup v2
 - iproute2
 - nftables
-- POSIX ACL support 
+- POSIX ACL support
 - IPv4 forwarding enabled on host (can be temporarily enabled using [ipforward.sh](./ipforward.sh))
-- Packages/programs installed on host:
+- Host utilities
     - `setfacl` (acl)
     - `xorriso`
     - `debugfs`
     - `resize2fs`
-    - `e2fsck` (e2fsprogs) 
+    - `e2fsck` (e2fsprogs)
     - OpenSSH client
-- Guest image:
+- Guest image
     - cloud-init with NoCloud
-    - OpenSSH
+    - OpenSSH server and sudo
     - ext4 root
-    - kernel and initramfs in /boot
-    - Prefer a versioned Debian genericcloud raw image and a published digest (when in doubt, stick with the debian cloud image from the [example config](./examples/dev-sandbox/dev-vm.yaml))
+    - kernel and initramfs in `/boot`
+    - Prefer a versioned raw image with a published digest. The [example configuration](./examples/dev-sandbox/dev-vm.yaml) uses the latest Debian genericcloud image for amd64.
 - Reserve host UID/GID 60000–64999 for jail identities
 
 
 ### Installation
 
-At this point, using `go install` is the preferred way to install fbx.
-Ensure that go is properly installed and $GOPATH/bin is on your $PATH (see the [Go installation instructions](https://go.dev/doc/install) for details).
+From the repository root, install the CLI as your regular user. Add the Go
+installation directory to your shell's `PATH`. The following commands use
+`GOBIN` when configured and the default Go binary directory otherwise.
 
 ```bash
-go install github.com/bendahl/fbx@latest .
-sudo fbx firecracker install
+go install .
+go_bin=$(go env GOBIN)
+export PATH="${go_bin:-$(go env GOPATH)/bin}:$PATH"
+sudo "$(command -v fbx)" firecracker install
 sudo usermod -aG fbx "$USER"
 ```
 
-Sign in again for the group membership to take effect.
+Keep the Go binary directory on your login shell’s `PATH`. Sign in again for the group membership to take effect.
 Install fetches the latest stable Firecracker release and verifies the architecture-specific archive with GitHub's published SHA-256.
 It installs the matching jailer and service.
-The unit is started on demand and has no boot enablement target.
+Start the service explicitly after installation and after each host reboot.
 Starting or stopping it requires authorization from systemd, for example through sudo or a local polkit rule.
 
 ```bash
-./fbx firecracker status
-sudo ./fbx firecracker start
-sudo ./fbx firecracker stop
-sudo ./fbx firecracker upgrade
+fbx firecracker status
+sudo "$(command -v fbx)" firecracker start
 ```
 
-Run upgrade while stopped.
-It stages the verified replacement before switching the installed pair.
+To upgrade Firecracker and the jailer, stop the service first. Stopping the service stops the VMs it supervises.
+
+```bash
+sudo "$(command -v fbx)" firecracker stop
+sudo "$(command -v fbx)" firecracker upgrade
+sudo "$(command -v fbx)" firecracker start
+```
+
+The installer stages the verified replacement before switching the installed pair.
 The service binary is installed by `firecracker install`.
 For development iterations, rebuild and replace `/usr/local/libexec/fbx` as root while the service is stopped.
 See the [official Firecracker Getting Started guide](https://github.com/firecracker-microvm/firecracker/blob/main/docs/getting-started.md#getting-a-firecracker-binary) for Firecracker prerequisites and release details.
 
 ## Define and start VMs
 
+Set `RAW_IMAGE_URL` to a compatible raw image URL and `RAW_IMAGE_DIGEST` to its published digest, including the algorithm prefix.
+
 ```bash
-./fbx network create dev 172.30.240.0/29
-./fbx image create "$RAW_IMAGE_URL" debian:13 --digest "$RAW_IMAGE_DIGEST"
-./fbx vm start dev-one --image debian:13 --network dev --ip 172.30.240.2 --cpu 2 --mem 1024 --disk 8 --user sandbox --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
-./fbx vm start dev-two --image debian:13 --network dev --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
-./fbx vm list -a -v
+fbx network create dev 172.30.240.0/29
+fbx image create "$RAW_IMAGE_URL" debian:13 --digest "$RAW_IMAGE_DIGEST"
+fbx vm start dev-one --image debian:13 --network dev --ip 172.30.240.2 --cpu 2 --mem 1024 --disk 8 --user sandbox --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
+fbx vm start dev-two --image debian:13 --network dev --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
+fbx vm list -a -v
 ```
 
-Alternatively, yaml can be used to declare the infrastructure (see [the dev-sandbox example](./examples/dev-sandbox/) for an introduction).
+Alternatively, define the infrastructure in YAML as in the [development sandbox](./examples/dev-sandbox/).
 The top-level `network`, `image`, and `vm` maps are keyed by name.
 When starting from YAML, referenced networks and images are registered on demand.
-A single VM can use flag overrides.
+When creating a single VM, explicitly supplied flags override the corresponding YAML fields.
+For example, the sandbox supplies the SSH public key at creation time.
+
+```bash
+fbx vm start dev-one --config examples/dev-sandbox/dev-vm.yaml --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+Use a new VM name to try a different definition. The `--all` form requires `--config` and rejects per-VM overrides.
 Saved VMs retain their configuration across stops.
 Deleting and recreating a VM replaces that configuration and its writable disk.
 
@@ -113,56 +131,48 @@ Use the same regular account and login home consistently.
 
 ## Provision
 
-To add some basic automation on top of cloud-init, fbx allows to define provisioning steps in yaml files.
+A YAML task file defines an ordered list of named provisioning steps. Each step uses one provisioner.
 
-To see which steps will be executed without acutally altering the vm state, simply add --plan to the provisioning call, as is shown below.
+- `bash` runs Bash commands on the guest.
+- `script` uploads and runs shell scripts on the guest.
+- `cp` copies files from the host to the guest.
+- `download` copies files from the guest to the host.
 
-Provisiong steps are declared in tasks.
-
-Each task has a name and a certain provisioner that has a certain capability/function to offer.
-At this point, the following provisioners can be used within tasks:
-- `bash` - executes bash command on the guest
-- `script` - uploads and executes a shell script on the guest
-- `cp` - copies files from the host to the guest (can also handle recursive copying)
-- `download` - downloads file from the guest to the host (can also handle recursive copying)
-
-Note that each provisioner has its own set of parameters to be specified per task.
+Both file transfer provisioners support recursive copies.
 
 See the [example tasks](./examples/tasks/tasks.example.yaml), [vm setup provisioning](./examples/dev-sandbox/provisioner.yaml) and the [copy provisioner configuration](./examples/dev-sandbox/provisioner-cp.yaml) for more details.
 
-Example calls:
+From the repository root, preview the tasks with `--plan` or apply them to a running VM. Review the [example paths](./examples/tasks/README.md) before applying.
 
 ```bash
 # Show which tasks will be executed
-./fbx vm provision dev-one tasks.example.yaml --plan
+fbx vm provision dev-one examples/tasks/tasks.example.yaml --plan
 # Execute the tasks and ask for the sudo password
-./fbx vm provision dev-one tasks.example.yaml --ask-become-pass
+fbx vm provision dev-one examples/tasks/tasks.example.yaml --ask-become-pass
 ```
 
-Relative local paths resolve from the taskfile.
-`become` tells the provisioner that a certain task required elevated (sudo) permissions.
-
-It defaults to false.
+Relative host paths resolve from the task file directory.
+For Bash and script tasks, set `become: true` to run with elevated privileges. The default is `false`.
 Elevated steps use guest sudo, and `--ask-become-pass` (or `-K`) prompts once.
 The client uses OpenSSH keys or ssh-agent.
-As in the previous local workflow, provisioning skips host-key checking and leaves known_hosts untouched.
+Provisioning skips host-key checking and leaves `known_hosts` untouched.
 Recursive transfers skip symlinks.
 
 ## Stop and delete
 
 ```bash
-./fbx vm stop dev-one
-./fbx vm stop --all
-./fbx vm delete dev-one
-./fbx vm delete --all
-./fbx image list
-./fbx image delete debian:13
-./fbx network list
-./fbx network delete dev
+fbx vm stop dev-one
+fbx vm stop --all
+fbx vm delete dev-one
+fbx vm delete --all
+fbx image list
+fbx image delete debian:13
+fbx network list
+fbx network delete dev
 ```
 
 Plain `vm list` shows running instances.
-Use `-v` to include stopped instances, their IPs and hardware.
+Use `-a` or `--all` to include stopped instances and `-v` or `--verbose` to show IPs and hardware.
 
 Stop preserves the VM disk and address.
 VM delete removes running or stopped VMs and their disks.
