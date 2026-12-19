@@ -14,3 +14,6 @@ while read -r key_id; do
 done
 
 echo "SSH key '$KEY_NAME' removed from GitHub."
+
+rm dev-sandbox*
+echo "Removed sandbox keypair from localhost"

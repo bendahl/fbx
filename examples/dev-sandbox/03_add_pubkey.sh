@@ -22,3 +22,5 @@ done
 gh ssh-key add "$KEY_NAME.pub" --title "$KEY_NAME"
 
 echo "SSH key '$KEY_NAME' successfully created and added to GitHub."
+
+fbx vm provision dev-one ./provisioner-cp.yaml
