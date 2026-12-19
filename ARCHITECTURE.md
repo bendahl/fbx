@@ -1,0 +1,250 @@
+# FBX architecture
+
+## 1. Introduction and goals
+
+FBX manages Firecracker microVMs on a single Linux host. Developers define
+VMs, share image templates and networks, and provision guests. Host administrators
+install and authorize the service. Maintainers work across two privilege levels
+and two distinct Unix socket interfaces.
+
+The main quality goals are guest isolation, predictable restarts, and a small
+privileged interface. Section 10 gives concrete checks for these goals.
+
+## 2. Architecture constraints
+
+- **Host** — Linux amd64 or arm64, systemd, KVM, TUN/TAP, cgroup v2 and a
+  filesystem supporting POSIX ACLs. Networking requires iproute2, nftables and
+  host IPv4 forwarding. Each VM launches through the Firecracker jailer.
+- **Guest** — Raw ext4 filesystem or raw disk containing an ext4 root, with a
+  compatible kernel and initramfs in `/boot`. Guest setup relies on cloud-init
+  NoCloud, OpenSSH and sudo. The host uses e2fsprogs and xorriso.
+- **Implementation** — Go 1.25, standard-library flags and tests, YAML v4
+  for configuration and `golang.org/x/crypto/bcrypt` for password hashing.
+  See [AGENTS.md](AGENTS.md) for development rules and [README.md](README.md)
+  for installation and usage.
+
+## 3. Context and scope
+
+The manager controls resources on its own host. Image preparation and SSH
+provisioning run on the client side under the invoking user's account.
+
+```mermaid
+flowchart TB
+    User[VM user] --> CLI
+    Admin[Host administrator] --> Installer
+    subgraph FBX
+        Installer[Installer]
+        CLI[Local CLI]
+        Manager[Host manager]
+        CLI -->|HTTP over Unix socket| Manager
+    end
+    Installer -->|HTTPS| Releases[GitHub releases]
+    Installer -->|Installs unit| Systemd[systemd]
+    Systemd -->|Supervises| Manager
+    CLI -->|HTTPS| Images[Raw image provider]
+    CLI -->|SSH| Guest[Guest OS]
+    Manager -->|Launch via jailer| FC[Firecracker]
+    Manager -->|Private Unix API| FC
+    FC -->|Runs| Guest
+```
+
+## 4. Solution strategy
+
+One executable provides the CLI and the systemd entry point, `fbx __serve`.
+The CLI prepares user-owned files. The root manager reserves identities and
+addresses, configures host resources and supervises one jailed process per VM.
+The manager persists definitions across restarts and tracks live processes in
+memory. Each VM has its own writable copy of a reusable image template.
+
+## 5. Building block view
+
+| Source | Responsibility |
+| --- | --- |
+| `main.go`, `cmd/` | Route commands, parse flags, prompt the user and report results. |
+| `pkg/config` | Decode strict YAML, apply defaults and validate settings and task types. |
+| `pkg/release` | Install the service and verified binaries. Switch the active Firecracker and jailer pair during upgrade. |
+| `pkg/virtualmachine` | Coordinate client-side lookup, reservation, staging and launch. |
+| `pkg/images`, `pkg/digest` | Register tagged templates, cache raw downloads and verify configured digests. |
+| `pkg/disk`, `pkg/guest` | Import and resize ext4 disks, extract boot files, generate credentials and build the NoCloud seed. |
+| `pkg/manager/client.go`, `server.go` | Define the local request protocol, identify callers, dispatch operations and persist state. |
+| `pkg/manager/network.go`, `firecracker.go` | Allocate IPv4 addresses, manage networking, prepare jails and call the Firecracker API. |
+| `pkg/provisioner`, `pkg/sshclient` | Plan and execute ordered tasks, run OpenSSH and stream file transfers. |
+| `pkg/host` | Locate host utilities in system binary directories. |
+
+## 6. Runtime view
+
+### 6.1 Creation and startup
+
+```mermaid
+sequenceDiagram
+    participant C as User CLI
+    participant M as Root manager
+    participant F as Jailed Firecracker
+    C->>M: Look up VM by name
+    alt New VM
+        C->>C: Resolve image and validate SSH key
+        C->>M: Register referenced network if supplied
+        C->>M: Reserve VM
+        M->>M: Save ID, MAC, IP and settings
+        M-->>C: Return reservation
+    else Existing VM
+        M-->>C: Return registered definition
+    end
+    opt VM directory is missing
+        C->>C: Stage disk, boot files and seed
+    end
+    C->>M: Start VM
+    M->>M: Prepare bridge, TAP, disk access and jail
+    M->>F: Launch through jailer
+    M->>F: Configure machine, boot source, drives and NIC
+    M->>F: InstanceStart
+    F-->>M: Accepted
+    M-->>C: Report successful start
+```
+
+Startup returns when Firecracker accepts the boot action. Guest boot,
+cloud-init completion and SSH readiness can follow later.
+
+### 6.2 Shutdown and deletion
+
+The manager requests `SendCtrlAltDel`, waits up to five seconds after the
+request and kills a surviving process. Cleanup removes the TAP, disk mount,
+temporary ACL and jail. Service shutdown stops the VMs it supervises.
+
+On deletion, the manager first stops the VM and saves the registry without
+its entry. The CLI then removes the VM directory. A stopped VM continues to
+reserve its IP and prevents deletion of its network.
+
+### 6.3 Provisioning
+
+`fbx vm provision <name> <taskfile>` is a separate command. `--plan` renders
+tasks locally. Apply looks up a running VM, waits up to 30 seconds for SSH,
+then streams task output and stops on the first failure. Named steps select
+one of `bash`, `script`, `cp` or `download`. Relative host paths resolve from
+the taskfile directory. Transfers run as the SSH user and skip symlinks.
+
+### 6.4 Lifecycle
+
+These are observable conditions. `Reserved` describes a saved definition
+whose VM directory has yet to be published. The CLI reports it as stopped.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Reserved: Save definition and IP
+    Reserved --> Stopped: Publish VM directory
+    Reserved --> [*]: Delete
+    Stopped --> Running: Start accepted
+    Running --> Stopped: Stop, process exit or service shutdown
+    Stopped --> [*]: Delete
+```
+
+## 7. Deployment view
+
+### 7.1 Host and network
+
+The on-demand `fbx.service` runs in a private mount namespace. Each named
+subnet has one host bridge, created on first use. Multiple guests can share it.
+
+```mermaid
+flowchart LR
+    subgraph Host[Linux host]
+        A[VM A] --- TA[TAP A]
+        B[VM B] --- TB[TAP B]
+        TA --- Bridge[Shared bridge]
+        TB --- Bridge
+        Local[Host applications] -->|Direct guest IP| Bridge
+        Bridge --> NAT[IPv4 forwarding and nftables NAT]
+    end
+    NAT --> Internet[Internet]
+```
+
+The manager checks private IPv4 subnets against registered networks and host
+routes. The first usable address is the gateway. Guests get an explicit free
+IP or the next available one. A missing `default` network is allocated from
+available `/24` ranges within `172.29.0.0/16`.
+
+The host administrator enables `net.ipv4.ip_forward`. FBX masquerades
+outbound traffic and restricts forwarding between FBX bridges and new inbound
+forwarded connections. Same-bridge guests can communicate directly. Stop
+retains the bridge and rules. Start recreates missing networking after reboot.
+
+### 7.2 Filesystem layout
+
+| Location | Managed by | Contents and lifetime |
+| --- | --- | --- |
+| `/etc/systemd/system/fbx.service`, `/usr/local/libexec/fbx` | Installer | Persistent unit and installed manager executable. |
+| `/opt/fbx/firecracker/` | Installer | Versioned release directories and active `current` symlink. |
+| `/run/fbx/manager.sock` | Manager | CLI API socket for the service lifetime. |
+| `/var/lib/fbx/state.json` | Manager | Persistent VM and network registry, including IP reservations. |
+| `/var/lib/fbx/jails/<id>/` | Manager | Per-launch `console.log` and jail tree. The API socket is at `firecracker/<id>/root/api.sock` relative to this directory. |
+| `/var/tmp/fcrawimg/<uid>/` | User CLI | Raw cache and temporary `.raw-*` downloads. Template deletion retains the cache. |
+| `~/.local/share/fcimages/images/<name>:<tag>/` | User CLI | Template disk, kernel, initramfs and `source.json` until image deletion. |
+| `~/.local/share/fcimages/vms/<id>/` | User CLI | Writable `rootfs.ext4`, `kernel`, `initrd` and `seed.iso` until VM deletion. |
+
+Image imports use sibling `.image-*` directories. The VM parent directory holds
+`.vm-*` and `.seed-*` staging directories and per-name `.<name>.lock` files.
+
+## 8. Crosscutting concepts
+
+- **Host access.** Root installs and upgrades the release. Systemd authorizes
+  service control. The manager accepts JSON via `POST /manage` on its
+  `root:fbx` socket (mode `0660`). It reads `SO_PEERCRED`, rejects UID 0
+  clients and scopes VM and network lookups by UID.
+- **Jail isolation.** The manager checks asset ownership and file type,
+  copies boot assets into the private jail with mode `0444` and bind-mounts
+  the disk with a temporary ACL. The jailer drops to a free UID/GID pair
+  from 60000–64999.
+- **Guest access.** Cloud-init enables public-key SSH on TCP 22. The seed
+  contains a supplied bcrypt hash or one generated at cost 10. The CLI prints
+  generated passwords once. The password field is excluded from manager JSON.
+  Elevated tasks use guest sudo. `-K` prompts once for the guest password.
+- **Configuration.** Explicit `--config` supplies named definitions. Single-VM
+  flags override YAML for creation, then defaults fill gaps. Existing VMs use
+  saved settings. `--all` uses the VM definitions in the selected file.
+- **Concurrency.** The CLI locks starts by VM name. The manager serializes
+  requests with a mutex and publishes registry updates by renaming a temporary
+  `.state-*` file. Live status comes from supervised processes.
+
+## 9. Architectural decisions
+
+| Decision | Rationale and consequence |
+| --- | --- |
+| Jailed Firecracker per VM | Gives each guest a separate process, filesystem root and runtime identity. |
+| Root manager with local sockets | Centralizes privileged operations and ties requests to Unix credentials. |
+| Shared bridge per network | Supports direct guest addressing and communication within a subnet. |
+| Tagged templates and independent disks | Permits reuse and independent deletion at the cost of per-VM disk space. |
+| JSON registry and in-memory process tracking | Keeps local persistence simple. Restarting the service requires starting guests again. |
+| NoCloud seed and explicit provisioning | Establishes guest access at boot and allows subsequent tasks to run independently. |
+
+## 10. Quality requirements
+
+| Scenario | Expected result |
+| --- | --- |
+| Start two VMs from one template and modify one disk | The other disk and template retain their original contents. |
+| Request an IP reserved by a stopped VM | Allocation fails. Restarting the original VM retains its IP. |
+| Two users register the same VM name | Each user's lookup returns their own instance. |
+| Delete a network referenced by a VM | The manager refuses deletion, including for a stopped VM. |
+| A release archive fails GitHub SHA-256 verification | The installer rejects it before switching `current`. |
+
+## 11. Risks and technical debt
+
+- Provisioning disables SSH host-key verification and discards known-hosts data.
+  A substituted endpoint could receive commands, files or a guest sudo password.
+- Raw image verification depends on an optional digest. An unpinned URL can
+  serve different content across hosts or cache rebuilds.
+- Reservation, disk creation and deletion span separate operations. Failures
+  can leave reserved addresses or orphaned disks.
+- A slow launch or shutdown holds the manager mutex and delays other requests.
+- Forced shutdown can interrupt guest writes. Jail cleanup removes the console
+  log, limiting post-failure diagnostics.
+
+## 12. Glossary
+
+| Term | Meaning in FBX |
+| --- | --- |
+| Image | Reusable `name:tag` template imported from a raw download. |
+| Instance | VM registered under a user's UID and VM name, with a generated ID. |
+| Disk | Per-instance writable ext4 root filesystem. |
+| Seed | NoCloud ISO containing guest identity, account and network configuration. |
+| TAP | Host virtual Ethernet interface connecting one VM to its bridge. |
+| Provisioner | Task implementation with plan and apply operations. |
