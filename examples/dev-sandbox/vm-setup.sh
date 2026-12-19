@@ -11,8 +11,8 @@ verify_sha256() {
 }
 
 case "$(uname -m)" in
-    x86_64) arch=amd64; lazy_arch=x86_64; codex_arch=x86_64 ;;
-    aarch64) arch=arm64; lazy_arch=arm64; codex_arch=aarch64 ;;
+    x86_64) arch=amd64; lazy_arch=x86_64 ;;
+    aarch64) arch=arm64; lazy_arch=arm64 ;;
     *) echo "Unsupported guest architecture" >&2; exit 1 ;;
 esac
 work=$(mktemp -d)
@@ -58,9 +58,8 @@ github_asset() {
     verify_sha256 "$digest" "$dest"
 }
 
-github_asset openai/codex "^codex-${codex_arch}-unknown-linux-musl\\.tar\\.gz$" "$work/codex.tar.gz"
-tar -xOzf "$work/codex.tar.gz" "codex-${codex_arch}-unknown-linux-musl" >"$work/codex"
-install -m 0755 "$work/codex" "$bin/codex"
+fetch 'https://chatgpt.com/codex/install.sh' >"$work/codex-install.sh"
+sh "$work/codex-install.sh"
 
 github_asset mikefarah/yq "^yq_linux_${arch}$" "$work/yq"
 install -m 0755 "$work/yq" "$bin/yq"
