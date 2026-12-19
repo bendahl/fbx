@@ -62,7 +62,7 @@ memory. Each VM has its own writable copy of a reusable image template.
 | --- | --- |
 | `main.go`, `cmd/` | Execute the Cobra command tree, which defines flags, help and shell completion. Handle prompts and results. |
 | `pkg/config` | Decode strict YAML, apply defaults and validate settings and task types. |
-| `pkg/release` | Install the service and verified binaries. Switch the active Firecracker and jailer pair during upgrade. |
+| `pkg/release` | Install the service, upgrade the Firecracker and jailer pair, and replace the manager executable. |
 | `pkg/virtualmachine` | Coordinate client-side lookup, reservation, staging and launch. |
 | `pkg/images`, `pkg/digest` | Register tagged templates, cache raw downloads and verify configured digests. |
 | `pkg/disk`, `pkg/guest` | Import and resize ext4 disks, extract boot files, generate credentials and build the NoCloud seed. |
@@ -170,6 +170,12 @@ forwarded connections. Same-bridge guests can communicate directly. Stop
 retains the bridge and rules. Start recreates missing networking after reboot.
 
 ### 7.2 Filesystem layout
+
+After confirmation, `fbx manager upgrade` runs as root and atomically replaces
+the manager with the invoking CLI executable. It compares the binary of the
+service's main process with the installed file. A different running build
+triggers a separate restart prompt. A deferred restart keeps the current
+process and guests running until service shutdown.
 
 | Location | Managed by | Contents and lifetime |
 | --- | --- | --- |

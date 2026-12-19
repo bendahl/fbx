@@ -216,15 +216,7 @@ func Install(ctx context.Context, upgrade bool) error {
 		if err = os.Chmod("/var/tmp/fcrawimg", os.ModeSticky|0777); err != nil {
 			return err
 		}
-		self, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		data, err := os.ReadFile(self)
-		if err != nil {
-			return err
-		}
-		if err = installFile(managerPath, data, 0755); err != nil {
+		if err = installManager(managerPath); err != nil {
 			return err
 		}
 		if err = installFile(unitPath, []byte(unit), 0644); err != nil {

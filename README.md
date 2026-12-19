@@ -84,8 +84,23 @@ sudo "$(command -v fbx)" firecracker start
 
 The installer stages the verified replacement before switching the installed pair.
 The service binary is installed by `firecracker install`.
-For development iterations, rebuild and replace `/usr/local/libexec/fbx` as root while the service is stopped.
 See the [official Firecracker Getting Started guide](https://github.com/firecracker-microvm/firecracker/blob/main/docs/getting-started.md#getting-a-firecracker-binary) for Firecracker prerequisites and release details.
+
+### Upgrade the FBX manager
+
+After updating the CLI, run the following command to install that executable
+as the manager at `/usr/local/libexec/fbx`.
+
+```bash
+sudo "$(command -v fbx)" manager upgrade
+```
+
+Confirm replacement with `y`. If a different manager build is running, FBX
+asks whether to restart the service. **Restarting stops all VMs managed by
+the service.** Start them again manually as needed. Press Enter to defer the
+restart until the next service start. A stopped service stays stopped.
+Both prompts default to no. Use `fbx firecracker upgrade` separately to
+update Firecracker and the jailer.
 
 ## Define and start VMs
 

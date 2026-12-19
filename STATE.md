@@ -13,6 +13,7 @@ Verify that two VMs boot on one named network after deploying the corrected mana
 
 ## Recent changes
 
+- `fbx manager upgrade` installs the invoking CLI as the manager after confirmation. A different running build triggers a separate restart prompt. Restarting stops supervised VMs.
 - The README covers checkout installation and explicit service startup. The sandbox uses the original example bcrypt hash and guest-relative transfer paths.
 - `pkg/guest/account.go` generates bcrypt hashes in Go at cost 10.
 - `pkg/release/install.go` activates a verified release through the `current` symlink, fixing the installer directory collision.
@@ -22,6 +23,7 @@ Verify that two VMs boot on one named network after deploying the corrected mana
 
 | Evidence | Result |
 | --- | --- |
+| Manager upgrade | Formatting, build, tests, coverage, vet and vulnerability checks passed. Tested replacement in a temporary directory, PID and binary comparison, and simulated restart decisions and failures. Live systemd replacement and restart remain unverified. |
 | Documentation and examples | Verified checkout installation with a temporary `GOBIN`, VM YAML loading and validation, all three provisioning plans, local link targets and Bash syntax. Live provisioning remains pending. |
 | Cobra migration on top of `60396f1` | Formatting, build, tests, coverage and vet passed. CLI coverage was 30.9%. The sandbox skipped the Unix socket test. Bash completion syntax and a provisioning plan passed. The vulnerability scan found no affected calls. |
 | Last prototype build | Go tests, vet and Linux amd64/arm64 builds passed. The boot-file regression test ran under umask `0027`. |
@@ -35,6 +37,6 @@ No design decision blocks the boot check. The ideas in [BACKLOG.md](BACKLOG.md) 
 
 ## Next steps
 
-1. On an authorized KVM test host, confirm that the service runs the corrected `/usr/local/libexec/fbx`. Rebuilding the CLI alone leaves the installed manager at its previous version.
+1. On an authorized KVM test host, run the updated CLI's `manager upgrade` command as root. Confirm the service runs the corrected manager before testing.
 2. Check active `fbx` group membership and `net.ipv4.ip_forward`. Retry startup with the local configuration and inspect `fbx vm list -a -v`.
 3. Record the result against FBX-001. If boot fails, capture the failing API endpoint and sanitized error promptly. Normal jail cleanup removes the console log.

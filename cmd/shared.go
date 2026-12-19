@@ -19,12 +19,16 @@ func nameOrAll(all *bool) cobra.PositionalArgs {
 }
 
 func confirm(cmd *cobra.Command, what string) error {
-	fmt.Fprintf(cmd.ErrOrStderr(), "Delete all %s? [y/N] ", what)
-	line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if !strings.EqualFold(strings.TrimSpace(line), "y") {
+	if !ask(cmd, bufio.NewReader(cmd.InOrStdin()), "Delete all "+what+"?") {
 		return errors.New("cancelled")
 	}
 	return nil
+}
+
+func ask(cmd *cobra.Command, input *bufio.Reader, question string) bool {
+	fmt.Fprintf(cmd.ErrOrStderr(), "%s [y/N] ", question)
+	line, _ := input.ReadString('\n')
+	return strings.EqualFold(strings.TrimSpace(line), "y")
 }
 
 // Keep the double-dash spellings of legacy short flags out of generated help.

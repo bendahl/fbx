@@ -51,6 +51,7 @@ func TestGeneratedHelpAndCompletion(t *testing.T) {
 		{"vm list --a --v --help", "-v, --verbose"},
 		{"vm provision -K --help", "-K, --ask-become-pass"},
 		{"firecracker --help", "upgrade"},
+		{"manager upgrade --help", "Replace the installed manager"},
 		{"image create --help", "--digest"},
 		{"network delete --help", "--all"},
 		{"completion bash", "__start_fbx"},
@@ -67,7 +68,7 @@ func TestGeneratedHelpAndCompletion(t *testing.T) {
 
 func TestInvalidCommands(t *testing.T) {
 	for _, args := range []string{
-		"vm unknown", "image list extra", "network create missing", "firecracker start extra",
+		"manager upgrade extra", "vm unknown", "image list extra", "network create missing", "firecracker start extra",
 		"vm start", "vm start --all", "vm start --all --config missing --cpu 2",
 		"vm stop dev --all", "vm delete dev --all", "vm provision dev", "vm list --cpu 2",
 		"image delete", "network delete dev --all",
