@@ -37,7 +37,7 @@ With `bash-completion` installed, load completions in the current Bash session w
 - Supported host architectures
     - Linux amd64
     - Linux arm64
-- Go: 1.25+
+- Go: 1.27.5 or newer; use the latest Go 1.27 patch release.
 - KVM and TUN/TAP available on the host
 - systemd
 - cgroup v2
@@ -113,7 +113,7 @@ version and revision, which may omit the previous tag.
 ### Tagged Linux builds
 
 Pushing any Git tag runs the [Tagged Linux builds workflow](.github/workflows/tag-build.yml).
-It uses the Go version declared in `go.mod`, runs the unit tests on the Linux
+It uses Go 1.27.5 as declared in `go.mod`, runs the unit tests on the Linux
 runner, and cross-compiles Linux amd64 and arm64 binaries with CGO disabled.
 Builds use `build.sh` to embed the tag and commit hash.
 

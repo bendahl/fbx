@@ -18,7 +18,7 @@ privileged interface. Section 10 gives concrete checks for these goals.
 - **Guest** — Raw ext4 filesystem or raw disk containing an ext4 root, with a
   compatible kernel and initramfs in `/boot`. Guest setup relies on cloud-init
   NoCloud, OpenSSH and sudo. The host uses e2fsprogs and xorriso.
-- **Implementation** — Go 1.25, Cobra commands and flags, standard-library tests, YAML v4
+- **Implementation** — Go 1.27 (minimum 1.27.5), Cobra commands and flags, standard-library tests, YAML v4
   for configuration and `golang.org/x/crypto/bcrypt` for password hashing.
   See [AGENTS.md](AGENTS.md) for development rules and [README.md](README.md)
   for installation and usage.

@@ -10,6 +10,23 @@ Track open work here. [STATE.md](STATE.md) holds the current handover. [ARCHITEC
 - Add a priority when agreed. Record the observed behavior and acceptance criteria for actionable work. Include relevant source paths when useful.
 - When acceptance criteria are met, record verification in the handover and remove the completed entry. Git preserves its history.
 
+## Verification and defects
+
+### FBX-013
+
+**Build release artifacts with a patched Go toolchain** · Needs verification
+
+The maintainer authorized Go 1.27 with its latest patch release. `go.mod`
+now requires Go 1.27.5, the latest stable Go 1.27 release verified against
+the official download metadata. `.github/workflows/tag-build.yml` reads this
+version from `go.mod`; installation and architecture documentation agree.
+
+Formatting, build, tests, coverage, vet and the vulnerability scan passed
+with Go 1.27.5. Local Linux amd64 and arm64 cross-builds passed ELF target
+and compiler metadata checks with CGO disabled. The sandbox skipped the
+manager Unix-socket test. Verify both architecture archives from a hosted
+tag workflow run before distribution; that evidence remains pending.
+
 ## Improvements and technical debt
 
 ### FBX-002
