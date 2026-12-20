@@ -257,6 +257,7 @@ Recursive transfers skip symlinks.
 ```bash
 fbx vm stop dev-one
 fbx vm stop --all
+fbx vm stop -f examples/dev-sandbox/dev-vm.yaml
 fbx vm delete dev-one
 fbx vm delete --all
 fbx image list
@@ -268,7 +269,20 @@ fbx network delete dev
 Plain `vm list` shows running instances.
 Use `-a` or `--all` to include stopped instances and `-v` or `--verbose` to show IPs and hardware.
 
-Stop preserves the VM disk and address.
+`fbx vm stop -f FILE` (or `--file FILE`) stops only currently running instances
+whose names appear in the YAML `vm` map, in alphabetical order. Missing and
+already stopped VMs are skipped, including instances deleted after selection.
+Other stop failures are collected and returned after attempting the remaining
+selected VMs. Creation settings and image/network definitions in the file are
+ignored. Invalid files, invalid VM names, and files containing no VMs are
+rejected before any manager operations.
+
+Stop accepts exactly one selector: a VM name, `--all`, or `--file`; they cannot
+be combined. Named stop still reports an error if that instance does not exist.
+Stop preserves VM registrations, disks and IP reservations; it does not delete
+images or network definitions. Normal shutdown still cleans up per-launch TAPs,
+mounts and jails.
+
 VM delete removes running or stopped VMs and their disks.
 Network deletion requires that no VM still references the network.
 `image delete --all` and `network delete --all` require confirmation.

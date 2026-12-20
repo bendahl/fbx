@@ -2,19 +2,22 @@
 
 ## Current focus
 
-FBX is an experimental early alpha. `fbx vm start` now accepts exactly one
-selector: a VM name, `--all`, or `--file` (`-f`). File-selected startup reads
-only the YAML `vm` names, validates them before any startup attempts, starts
-them alphabetically using saved settings and returns combined errors for
-missing or failed VMs while continuing through the list. No resource creation
-or disk staging is added. Named and `--all` startup still stop on the first error.
+FBX is an experimental early alpha. `fbx vm start` and `fbx vm stop` accept
+exactly one selector: a name, `--all`, or `--file` (`-f`). They share selector
+validation and strict YAML VM-name loading in `cmd/vm_selection.go`. File stop
+lists the user's VMs once, stops only listed running names alphabetically,
+skips missing/stopped instances and tolerates deletion between listing and
+stopping. Other stop failures are combined while remaining VMs are attempted.
+No VM definitions, disks, IP reservations, images or networks are deleted;
+normal per-launch shutdown cleanup still runs. Named stop retains its missing-VM
+error, and named/`--all` operations retain their existing valid-selector behavior.
 
-The file-selected startup implementation, tests, documentation and sandbox
-script updates are complete. Full local checks passed with Go 1.27.5. The preceding create/start split and
-file-based apply/delete commands are committed; the maintainer confirmed apply
-works and reviewed that implementation. The new file-selected startup and file
-deletion still need host verification. Further work remains subject to the
-user's requested scope.
+File-selected stop, shared helpers, tests and documentation are complete.
+Full local checks passed with Go 1.27.5. Earlier file-selected startup and the
+create/start split are committed; the maintainer confirmed apply works and
+reviewed that implementation. The file-selected start/stop and file deletion
+flows still need host verification. Further work remains subject to the user's
+requested scope.
 
 ## Implementation status
 
@@ -29,11 +32,12 @@ user's requested scope.
 
 | Evidence | Result |
 | --- | --- |
+| File-selected VM stop and shared selection | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 34.9% overall, 62.6% CLI; start, stop, delete command handlers and shared selection helpers are 100%. Tests cover running/stopped/missing and unlisted VMs, sorted selection, missing VMs after listing, combined stop errors, manager-list failures, selector conflicts, invalid files, ignored creation settings, and absence of all-VM requests or disk cleanup in file mode. Existing start and deletion regressions passed. Help/completion and documentation targets passed. The manager Unix-socket test still skips because the sandbox denies socket setup; no live VMs were stopped. |
 | File-selected VM startup | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 33.9% overall, 59.8% CLI, and 100% for the updated start handler. Tests cover selector conflicts, invalid/empty files, name validation before startup, ignored creation settings, sorted selection, all-missing and mixed missing/failed/successful VMs, and absence of creation operations. Generated help/completion, changed documentation targets and sandbox Bash syntax passed. The manager Unix-socket test still skips because the sandbox denies socket setup. No live VMs were started. |
 | CLI lifecycle split and file operations | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 33.0% overall, 56.6% CLI, 64.3% VM package; new command handlers are 100%, creation orchestration over 97% and startup orchestration 100%. The manager Unix-socket test skipped because the sandbox denied socket setup. Generated help/completion, changed documentation links and sandbox Bash syntax passed. No live manager, KVM or systemd operations were run. |
 | Public-preview code review | Formatting, build, tests, coverage and vet passed with Go 1.27.5. Overall statement coverage was 26.4%; configuration and digest were 100%, disk 94.3%, manager 7.3% and release 24.6%. See [FBX-010](BACKLOG.md#fbx-010) for test gaps. |
 | Go 1.27 upgrade | The official Go download metadata confirmed 1.27.5 as the latest stable Go 1.27 release. Formatting, build, full tests, coverage and vet passed with that exact toolchain after updating `go.mod`. The manager Unix-socket test skipped because the sandbox denied socket setup; manager coverage was 4.8% with that test skipped. Documentation paths, backlog anchors and Bash syntax passed. |
-| Vulnerability check | Rechecked after file-selected startup with Go 1.27.5: no affected symbols or imported packages, with 17 module advisories without affected calls. The scan required network access outside the sandbox to query the vulnerability database. |
+| Vulnerability check | Rechecked after file-selected stop with Go 1.27.5: no affected symbols or imported packages, with 17 module advisories without affected calls. The scan required network access outside the sandbox to query the vulnerability database. |
 | Credential and publication privacy review | Refreshed review covered 150 distinct reachable file versions and commit messages. No private keys, recognizable provider tokens or credential-bearing URLs were detected. All bcrypt matches refer to the same deliberate example hash. Current work notes contain no credentials or confidential host details. Older example revisions retain account-specific home paths in Git history; current examples use relative paths or placeholders. Generated sandbox key paths are ignored. Hosted Actions logs and artifacts were not reviewed. |
 | Tag workflow and release builds | The workflow reads Go 1.27.5 from `go.mod`. Local Linux amd64 and arm64 cross-builds passed ELF target, Go 1.27.5 compiler and CGO-disabled metadata checks; the amd64 binary ran successfully. Earlier archive checks covered executable modes, tag metadata, license contents and checksums. Hosted tag artifacts using the updated toolchain remain unverified. |
 | Maintainer-reported apply check | The maintainer confirmed that apply works and reviewed the implementation. File deletion and the separated startup flow remain pending host checks. |
@@ -41,7 +45,7 @@ user's requested scope.
 
 ## Known limitations and next steps
 
-- Remaining host checks: confirm `vm start -f` starts only listed existing VMs, reports missing entries and continues starting other listed VMs. Also verify the separated startup and `delete -f` flows, including protection of unlisted VMs and referenced networks. The sandbox YAML requires a public key in each VM definition before applying.
+- Remaining host checks: confirm `vm stop -f` stops only listed running VMs, ignores missing/stopped entries and preserves definitions, disks and IPs. Also verify file-selected startup and `delete -f`, including protection of unlisted VMs and referenced networks. The sandbox YAML requires a public key in each VM definition before applying.
 - Recovery, boot diagnostics, SSH host authentication and request serialization remain tracked in [FBX-002](BACKLOG.md#fbx-002), [FBX-003](BACKLOG.md#fbx-003), [FBX-004](BACKLOG.md#fbx-004) and [FBX-005](BACKLOG.md#fbx-005). Other ideas remain in the backlog.
 - Inline provisioning is deferred under [FBX-012](BACKLOG.md#fbx-012); the README explicitly documents the separate taskfile and command requirement. Do not implement yet. Cleanup verification remains separate outstanding host evidence.
 - Complete FBX-013 by verifying the hosted `v0.1.0` tag workflow and both architecture archives before distributing binaries. Further implementation remains subject to the user's requested scope.

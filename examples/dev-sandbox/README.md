@@ -46,6 +46,13 @@ The [copy tasks](provisioner-cp.yaml) upload the key pair, SSH configuration
 and example Git configuration to the guest. The example uses a fictional
 Git identity. Set your own identity inside the guest before committing.
 
+## Stop without deleting
+
+Run `fbx vm stop -f dev-vm.yaml` to stop the listed running VMs while retaining
+their disks and saved definitions. Missing and already stopped VMs are skipped.
+Use exactly one selector: a VM name, `--all`, or `--file`. Restart the listed
+instances with `fbx vm start -f dev-vm.yaml`.
+
 ## Cleanup
 
 Run `./99_cleanup.sh` to delete `dev-one` and its disk, remove GitHub keys

@@ -50,6 +50,7 @@ func TestGeneratedHelpAndCompletion(t *testing.T) {
 		{"help vm create", "--ssh-pubkey"},
 		{"help vm start", "--all"},
 		{"vm start --help", "-f, --file"},
+		{"vm stop --help", "-f, --file"},
 		{"apply --help", "-f, --file"},
 		{"delete --help", "-f, --file"},
 		{"vm list -av --help", "-a, --all"},
@@ -63,6 +64,7 @@ func TestGeneratedHelpAndCompletion(t *testing.T) {
 		{"__complete vm create --c", "--cpu"},
 		{"__complete apply --f", "--file"},
 		{"__complete vm start --f", "--file"},
+		{"__complete vm stop --f", "--file"},
 	} {
 		t.Run(test.args, func(t *testing.T) {
 			output, err := execute(t, strings.Fields(test.args)...)
@@ -80,7 +82,7 @@ func TestInvalidCommands(t *testing.T) {
 		"vm start", "vm create", "vm create dev --config missing",
 		"vm create dev --all", "vm start dev --image image:1", "vm start --all --config missing --cpu 2",
 		"apply", "delete", "apply extra -f missing", "delete extra -f missing",
-		"vm stop dev --all", "vm delete dev --all", "vm provision dev", "vm list --cpu 2",
+		"vm stop dev --all", "vm delete dev --all", "vm delete -f missing.yaml", "vm provision dev", "vm list --cpu 2",
 		"image delete", "network delete dev --all",
 	} {
 		t.Run(args, func(t *testing.T) {

@@ -135,6 +135,17 @@ The manager requests `SendCtrlAltDel`, waits up to five seconds after the
 request and kills a surviving process. Cleanup removes the TAP, disk mount,
 temporary ACL and jail. Service shutdown stops the VMs it supervises.
 
+`fbx vm stop` accepts exactly one selector: a name, `--all`, or `--file` (`-f`).
+Start and stop share CLI selector validation and strict YAML VM-name loading.
+For file selection, the CLI validates every name, lists the user's VMs once,
+then stops only listed names marked running, in alphabetical order. Missing
+and already stopped VMs are skipped. A VM disappearing between listing and
+stopping is also ignored; other stop failures are collected while remaining
+selected VMs are attempted. Named stop retains its existing missing-VM error,
+and `--all` continues using the manager's batch stop. Stop retains registrations,
+disks, IP reservations, image templates and network definitions. Normal runtime
+cleanup still removes per-launch resources; no deletion request is sent.
+
 On deletion, the manager first stops the VM and saves the registry without
 its entry. The CLI then removes the VM directory. A stopped VM continues to
 reserve its IP and prevents deletion of its network.
@@ -236,8 +247,9 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   Elevated tasks use guest sudo. `-K` prompts once for the guest password.
 - **Configuration.** `vm create` takes per-VM CLI settings and applies defaults.
   Top-level `apply` and `delete` take explicit `--file` (`-f`) YAML files with
-  named network, image and VM definitions. `vm start --file` reads that format
-  only to select existing VM names. No command accepts `--config` or
+  named network, image and VM definitions. `vm start --file` and `vm stop --file`
+  read that format only to select VM names; stop filters them to running
+  instances. No command accepts `--config` or
   loads a home configuration implicitly. Existing VMs use saved settings.
   Apply creates resources without starting or provisioning guests; delete
   targets only names explicitly listed in the file.

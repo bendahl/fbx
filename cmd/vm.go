@@ -3,7 +3,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,8 +30,8 @@ func newVMCommand(ops operations) *cobra.Command {
 	}
 	group.AddCommand(
 		list, newCreateCommand(ops), newStartCommand(ops), newProvisionCommand(),
-		newVMSelectionCommand("stop", "Stop virtual machines", ops),
-		newVMSelectionCommand("delete", "Delete virtual machines and their disks", ops),
+		newStopCommand(ops),
+		newVMDeleteCommand(ops),
 	)
 	return group
 }
@@ -59,22 +58,18 @@ func listVMs(cmd *cobra.Command, all, verbose bool) error {
 	return nil
 }
 
-func newVMSelectionCommand(action, description string, ops operations) *cobra.Command {
+func newVMDeleteCommand(ops operations) *cobra.Command {
 	var all bool
 	command := &cobra.Command{
-		Use:   action + " [name]",
-		Short: description,
+		Use:   "delete [name]",
+		Short: "Delete virtual machines and their disks",
 		Args:  nameOrAll(&all),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			request := manager.Request{Action: "vm-" + action, All: all}
+			request := manager.Request{Action: "vm-delete", All: all}
 			if !all {
 				request.Name = args[0]
 			}
-			if action == "delete" {
-				return ops.deleteVMs(cmd.Context(), request)
-			}
-			_, err := ops.call(cmd.Context(), request)
-			return err
+			return ops.deleteVMs(cmd.Context(), request)
 		},
 	}
 	command.Flags().BoolVar(&all, "all", false, "select all VMs")
@@ -123,46 +118,23 @@ func newCreateCommand(ops operations) *cobra.Command {
 }
 
 func newStartCommand(ops operations) *cobra.Command {
-	var all bool
-	var file string
+	var selection vmSelection
 	command := &cobra.Command{
 		Use:     "start [name]",
 		Short:   "Start existing virtual machines",
 		Long:    "Start existing VMs using exactly one selector: a name, --all for every registered VM, or --file for VM names listed in YAML. File settings never create or reconfigure resources. File-based startup attempts every listed VM and returns all failures. Create VMs first with fbx vm create or fbx apply.",
 		Example: "  fbx vm start dev\n  fbx vm start --all\n  fbx vm start -f machines.yaml",
-		Args: func(cmd *cobra.Command, args []string) error {
-			selectors := len(args)
-			for _, flag := range []string{"all", "file"} {
-				if cmd.Flags().Changed(flag) {
-					selectors++
-				}
-			}
-			if selectors != 1 || (cmd.Flags().Changed("all") && !all) {
-				return errors.New("specify exactly one VM name, --all, or --file")
-			}
-			if cmd.Flags().Changed("file") && file == "" {
-				return errors.New("--file must name a YAML configuration")
-			}
-			return nil
-		},
+		Args:    selection.validate,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			names := args
 			fromFile := cmd.Flags().Changed("file")
 			if fromFile {
-				var cfg config.File
-				if err := config.Load(file, &cfg); err != nil {
+				var err error
+				names, err = vmNamesFromFile(selection.file)
+				if err != nil {
 					return err
 				}
-				names = slices.Sorted(maps.Keys(cfg.VM))
-				if len(names) == 0 {
-					return errors.New("file contains no VMs")
-				}
-				for _, name := range names {
-					if !config.Name(name) {
-						return fmt.Errorf("invalid VM name %q", name)
-					}
-				}
-			} else if all {
+			} else if selection.all {
 				res, err := ops.call(cmd.Context(), manager.Request{Action: "vm-list"})
 				if err != nil {
 					return err
@@ -188,10 +160,55 @@ func newStartCommand(ops operations) *cobra.Command {
 			return result
 		},
 	}
-	command.Flags().BoolVar(&all, "all", false, "start all registered VMs")
-	command.Flags().StringVarP(&file, "file", "f", "", "start VM names listed in a YAML configuration")
-	command.MarkFlagsMutuallyExclusive("all", "file")
-	_ = command.MarkFlagFilename("file", "yaml", "yml")
+	selection.addFlags(command, "start")
+	return command
+}
+
+func newStopCommand(ops operations) *cobra.Command {
+	var selection vmSelection
+	command := &cobra.Command{
+		Use:     "stop [name]",
+		Short:   "Stop virtual machines",
+		Long:    "Stop VMs using exactly one selector: a name, --all for every registered VM, or --file for running VMs named in YAML. File-based stop ignores missing and already stopped VMs, attempts every selected running VM and returns all other failures. VM definitions, disks and IP reservations are retained.",
+		Example: "  fbx vm stop dev\n  fbx vm stop --all\n  fbx vm stop -f machines.yaml",
+		Args:    selection.validate,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("file") {
+				request := manager.Request{Action: "vm-stop", All: selection.all}
+				if !selection.all {
+					request.Name = args[0]
+				}
+				_, err := ops.call(cmd.Context(), request)
+				return err
+			}
+			names, err := vmNamesFromFile(selection.file)
+			if err != nil {
+				return err
+			}
+			res, err := ops.call(cmd.Context(), manager.Request{Action: "vm-list"})
+			if err != nil {
+				return err
+			}
+			running := make(map[string]bool)
+			for _, v := range res.VMs {
+				if v.Running {
+					running[v.Name] = true
+				}
+			}
+			var result error
+			for _, name := range names {
+				if !running[name] {
+					continue
+				}
+				_, err := ops.call(cmd.Context(), manager.Request{Action: "vm-stop", Name: name})
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					result = errors.Join(result, fmt.Errorf("stop %s: %w", name, err))
+				}
+			}
+			return result
+		},
+	}
+	selection.addFlags(command, "stop")
 	return command
 }
 
