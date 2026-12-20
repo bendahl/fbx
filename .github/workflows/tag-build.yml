@@ -1,0 +1,51 @@
+name: Tagged Linux builds
+
+on:
+  push:
+    tags:
+      - '**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the tagged source
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Run unit tests
+        run: go test ./...
+
+      - name: Build Linux archives
+        shell: bash
+        env:
+          GOOS: linux
+          CGO_ENABLED: '0'
+        run: |
+          artifact_dir="$RUNNER_TEMP/fbx-artifacts"
+          mkdir -p "$artifact_dir"
+          for arch in amd64 arm64; do
+            GOARCH="$arch" ./build.sh
+            tar -czf "$artifact_dir/fbx-linux-$arch.tar.gz" fbx LICENSE NOTICE
+          done
+          cd "$artifact_dir"
+          sha256sum fbx-linux-*.tar.gz > SHA256SUMS
+
+      - name: Upload Linux binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: fbx-linux
+          path: ${{ runner.temp }}/fbx-artifacts/
+          if-no-files-found: error
+          compression-level: 0
