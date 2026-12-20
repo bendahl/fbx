@@ -2,7 +2,7 @@
 
 ## Current focus
 
-Verify that two VMs boot on one named network after deploying the corrected manager. The last reported live startup reached Firecracker's `/boot-source` endpoint and failed while opening the kernel. See [FBX-001](BACKLOG.md#fbx-001).
+Review readability and maintainability module by module. The agreed tests for `pkg/digest` and both source files in `pkg/config` are complete; implementation refactoring remains a discussion item. Live jailed boot and shared-network verification remain pending under [FBX-001](BACKLOG.md#fbx-001).
 
 ## Implementation status
 
@@ -13,6 +13,8 @@ Verify that two VMs boot on one named network after deploying the corrected mana
 
 ## Recent changes
 
+- `pkg/config/config_test.go` tests naming, VM defaults and validation, strict YAML loading, error propagation and password exclusion from JSON through the public API. `provisioner_test.go` adds step validation, constructor selection and errors, offline planning, elevation, transfer direction and YAML fields. Fixtures use temporary files, recording remotes and synthetic placeholders. Runtime code is unchanged.
+- `pkg/digest/digest_test.go` tests the public API from `digest_test`: supported algorithms, known checksums, normalization, malformed input, length boundaries, error results and independent hashers. Runtime code is unchanged.
 - `fbx version` reads CLI and installed manager build metadata. Use `./build.sh install` to preserve the nearest tag for development builds.
 - `fbx manager upgrade` installs the invoking CLI as the manager after confirmation. A different running build triggers a separate restart prompt. Restarting stops supervised VMs.
 - The README covers checkout installation and explicit service startup. The sandbox uses the original example bcrypt hash and guest-relative transfer paths.
@@ -24,6 +26,8 @@ Verify that two VMs boot on one named network after deploying the corrected mana
 
 | Evidence | Result |
 | --- | --- |
+| Configuration and provisioner-step unit tests | Both source files in `pkg/config` have 100% statement coverage. Formatting, build, full tests, coverage and vet passed. The vulnerability scan found no affected symbols or imported packages, with the same 17 module advisories without affected calls. The existing manager Unix-socket test skipped under sandbox restrictions; all configuration tests ran. Remote operations were simulated; live provisioning remains pending. |
+| Digest unit tests | 100% statement coverage using only in-memory fixtures and the standard library. Formatting, build, full tests, coverage and vet passed. The vulnerability scan found no affected symbols or imported packages; it reported 17 module advisories without affected calls. The existing manager Unix-socket test skipped because the sandbox denied socket creation. |
 | Version command | Verified untagged, release and post-release builds in a temporary Git repository, plus a temporary CLI installation. Formatting, build, tests, coverage, vet and vulnerability checks passed. The host has no installed manager. |
 | Manager upgrade | Formatting, build, tests, coverage, vet and vulnerability checks passed. Tested replacement in a temporary directory, PID and binary comparison, and simulated restart decisions and failures. Live systemd replacement and restart remain unverified. |
 | Documentation and examples | Verified checkout installation with a temporary `GOBIN`, VM YAML loading and validation, all three provisioning plans, local link targets and Bash syntax. Live provisioning remains pending. |
@@ -39,6 +43,7 @@ No design decision blocks the boot check. The ideas in [BACKLOG.md](BACKLOG.md) 
 
 ## Next steps
 
-1. On an authorized KVM test host, run the updated CLI's `manager upgrade` command as root. Confirm the service runs the corrected manager before testing.
-2. Check active `fbx` group membership and `net.ipv4.ip_forward`. Retry startup with the local configuration and inspect `fbx vm list -a -v`.
-3. Record the result against FBX-001. If boot fails, capture the failing API endpoint and sanitized error promptly. Normal jail cleanup removes the console log.
+1. Discuss refactoring of the reviewed modules or the next test review with the user before implementing further changes.
+2. For FBX-001, on an authorized KVM test host, run the updated CLI's `manager upgrade` command as root. Confirm the service runs the corrected manager before testing.
+3. Check active `fbx` group membership and `net.ipv4.ip_forward`. Retry startup with the local configuration and inspect `fbx vm list -a -v`.
+4. Record the result against FBX-001. If boot fails, capture the failing API endpoint and sanitized error promptly. Normal jail cleanup removes the console log.
