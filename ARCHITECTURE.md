@@ -69,7 +69,7 @@ memory. Each VM has its own writable copy of a reusable image template.
 | `main.go`, `cmd/` | Execute the Cobra command tree, which defines flags, help and shell completion. Handle prompts and results. |
 | `pkg/config` | Decode strict YAML, apply defaults and validate settings and task types. |
 | `pkg/release` | Install the service, upgrade the Firecracker and jailer pair, and replace the manager executable. |
-| `pkg/virtualmachine` | Coordinate client-side lookup, reservation, staging and launch. |
+| `pkg/virtualmachine` | Keep client-side reservation and staging separate from starting an existing VM. |
 | `pkg/images`, `pkg/digest` | Register tagged templates, cache raw downloads and verify configured digests. |
 | `pkg/disk`, `pkg/guest` | Import and resize ext4 disks, extract boot files, generate credentials and build the NoCloud seed. |
 | `pkg/manager/client.go`, `server.go` | Define the local request protocol, identify callers, dispatch operations and persist state. |
@@ -86,20 +86,22 @@ sequenceDiagram
     participant C as User CLI
     participant M as Root manager
     participant F as Jailed Firecracker
+    Note over C,M: fbx vm create or fbx apply -f
     C->>M: Look up VM by name
     alt New VM
-        C->>C: Resolve image
-        C->>M: Register referenced network if supplied
-        C->>C: Validate SSH public key
+        C->>C: Validate registered image and SSH public key
         C->>M: Reserve VM
         M->>M: Save ID, MAC, IP and settings
         M-->>C: Return reservation
     else Existing VM
-        M-->>C: Return registered definition
+        M-->>C: Return saved definition
     end
     opt VM directory is missing
         C->>C: Stage disk, boot files and seed
     end
+    Note over C,M: fbx vm start
+    C->>M: Look up existing VM
+    M-->>C: Return saved definition or missing error
     C->>M: Start VM
     M->>M: Prepare bridge, TAP, disk access and jail
     M->>F: Launch through jailer
@@ -109,8 +111,17 @@ sequenceDiagram
     M-->>C: Report successful start
 ```
 
-Startup returns when Firecracker accepts the boot action. Guest boot,
-cloud-init completion and SSH readiness can follow later.
+`fbx vm create` takes command-line settings and prepares a stopped VM using
+registered images and networks. `fbx apply -f FILE` registers every listed
+network, then image, then VM, in name order within each kind. It preserves
+existing VM definitions and completes missing staging on retries. Matching
+images and networks are reused; conflicting definitions fail. Apply stops on
+the first failure, retains earlier work and performs no pruning or startup.
+
+`fbx vm start` requires an existing registration and prepared assets. It does
+not reserve instances or stage missing disks. `--all` selects the invoking
+user's registered VMs. Startup returns when Firecracker accepts the boot action.
+Guest boot, cloud-init completion and SSH readiness can follow later.
 
 ### 6.2 Shutdown and deletion
 
@@ -122,11 +133,17 @@ On deletion, the manager first stops the VM and saves the registry without
 its entry. The CLI then removes the VM directory. A stopped VM continues to
 reserve its IP and prevents deletion of its network.
 
+`fbx delete -f FILE` deletes listed VMs and disks before listed networks and
+images. It ignores absent resources, continues after individual errors and
+returns accumulated failures. Unlisted resources are retained; a network still
+referenced by an unlisted VM remains protected by the manager. File deletion
+uses names only and does not require the creation settings to remain valid.
+
 ### 6.3 Provisioning
 
 `fbx vm provision <name> <taskfile>` is a separate command. `--plan` renders
-tasks locally. Apply looks up a running VM, waits up to 30 seconds for SSH,
-then streams task output and stops on the first failure. Named steps select
+tasks locally. Provisioning execution looks up a running VM, waits up to 30
+seconds for SSH, then streams task output and stops on the first failure. Named steps select
 one of `bash`, `script`, `cp` or `download`. Relative host paths resolve from
 the taskfile directory. Transfers run as the SSH user and skip symlinks.
 
@@ -211,9 +228,12 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   contains a supplied bcrypt hash or one generated at cost 10. The CLI prints
   generated passwords once. The password field is excluded from manager JSON.
   Elevated tasks use guest sudo. `-K` prompts once for the guest password.
-- **Configuration.** Explicit `--config` supplies named definitions. Single-VM
-  flags override YAML for creation, then defaults fill gaps. Existing VMs use
-  saved settings. `--all` uses the VM definitions in the selected file.
+- **Configuration.** `vm create` takes per-VM CLI settings and applies defaults.
+  Top-level `apply` and `delete` take explicit `--file` (`-f`) YAML files with
+  named network, image and VM definitions. No command accepts `--config` or
+  loads a home configuration implicitly. Existing VMs use saved settings.
+  Apply creates resources without starting or provisioning guests; delete
+  targets only names explicitly listed in the file.
 - **Disk tools.** Disk operations inject a private command runner per operation.
   The production runner in `pkg/disk/command.go` resolves utilities through
   `pkg/host`, fixes the locale to C, supports staging working directories and

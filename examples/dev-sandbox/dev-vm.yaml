@@ -19,7 +19,8 @@ vm:
     user: sandbox
     # Omit password to generate a guest sudo password and display it once.
     password: '$2b$05$zYDpeaZOd/llYcCTP1wIBO.VTOvkfeqc3qPioMLuURppJ707NH17S'
-    # 01_create.sh supplies the SSH public key via --ssh-pubkey.
+    # Paste your OpenSSH public key here before running 01_create.sh.
+    ssh_pubkey: ''
   # dev-two:
   #   image: debian:13
   #   network: dev

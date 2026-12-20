@@ -1,0 +1,165 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"fbx/pkg/config"
+	"fbx/pkg/images"
+	"fbx/pkg/manager"
+	"fbx/pkg/virtualmachine"
+
+	"github.com/spf13/cobra"
+)
+
+// operations connects CLI orchestration to the manager and user-owned assets.
+type operations struct {
+	call          func(context.Context, manager.Request) (manager.Response, error)
+	createVM      func(context.Context, string, config.VM) (manager.Instance, error)
+	startVM       func(context.Context, string) (manager.Instance, error)
+	createImage   func(context.Context, string, config.Image) error
+	deleteImage   func(string) error
+	removeVMDisks func([]manager.Instance) error
+}
+
+func localOperations() operations {
+	return operations{
+		call: manager.Call, createVM: virtualmachine.Create, startVM: virtualmachine.Start,
+		createImage: images.Create, deleteImage: images.Delete,
+		removeVMDisks: func(vms []manager.Instance) error { return removeVMDisks(vms, images.Home) },
+	}
+}
+
+func removeVMDisks(vms []manager.Instance, home func() (string, error)) error {
+	if len(vms) == 0 {
+		return nil
+	}
+	base, err := home()
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, v := range vms {
+		result = errors.Join(result, os.RemoveAll(filepath.Join(base, "vms", v.ID)))
+	}
+	return result
+}
+
+func (ops operations) deleteVMs(ctx context.Context, request manager.Request) error {
+	res, err := ops.call(ctx, request)
+	return errors.Join(err, ops.removeVMDisks(res.VMs))
+}
+
+func newFileCommand(action string, ops operations) *cobra.Command {
+	var file string
+	short := "Create infrastructure from a YAML file without starting VMs"
+	long := "Create all named networks, images and VMs in a YAML file. Existing VMs retain their saved settings; matching networks and images are reused. New VMs remain stopped until explicitly started."
+	if action == "delete" {
+		short = "Delete infrastructure listed in a YAML file"
+		long = "Delete listed VMs and their disks, then listed networks and images. Missing resources are ignored. Resources omitted from the file are retained, and networks still referenced by other VMs cannot be deleted."
+	}
+	command := &cobra.Command{
+		Use:     action,
+		Short:   short,
+		Long:    long,
+		Example: "  fbx " + action + " -f machines.yaml",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if file == "" {
+				return errors.New("--file must name a YAML configuration")
+			}
+			var cfg config.File
+			if err := config.Load(file, &cfg); err != nil {
+				return err
+			}
+			if err := validateResourceNames(cfg); err != nil {
+				return err
+			}
+			if action == "delete" {
+				return ops.deleteFile(cmd, cfg)
+			}
+			return ops.applyFile(cmd, cfg)
+		},
+	}
+	command.Flags().StringVarP(&file, "file", "f", "", "YAML infrastructure configuration")
+	_ = command.MarkFlagRequired("file")
+	_ = command.MarkFlagFilename("file", "yaml", "yml")
+	return command
+}
+
+// Validate every name before making changes, including names used only by delete.
+func validateResourceNames(cfg config.File) error {
+	if len(cfg.Network)+len(cfg.Image)+len(cfg.VM) == 0 {
+		return errors.New("file contains no infrastructure")
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Network)) {
+		if !config.Name(name) {
+			return fmt.Errorf("invalid network name %q", name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Image)) {
+		if !config.ImageName(name) {
+			return fmt.Errorf("invalid image name %q: expected name:tag", name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.VM)) {
+		if !config.Name(name) {
+			return fmt.Errorf("invalid VM name %q", name)
+		}
+	}
+	return nil
+}
+
+func (ops operations) applyFile(cmd *cobra.Command, cfg config.File) error {
+	ctx := cmd.Context()
+	for _, name := range slices.Sorted(maps.Keys(cfg.Network)) {
+		_, err := ops.call(ctx, manager.Request{Action: "network-create", Name: name, CIDR: cfg.Network[name].CIDR})
+		if err != nil {
+			return fmt.Errorf("apply network %s: %w", name, err)
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "network/%s applied\n", name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Image)) {
+		if err := ops.createImage(ctx, name, cfg.Image[name]); err != nil {
+			return fmt.Errorf("apply image %s: %w", name, err)
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "image/%s applied\n", name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.VM)) {
+		if _, err := ops.createVM(ctx, name, cfg.VM[name]); err != nil {
+			return fmt.Errorf("apply VM %s: %w", name, err)
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "vm/%s applied\n", name)
+	}
+	return nil
+}
+
+func (ops operations) deleteFile(cmd *cobra.Command, cfg config.File) error {
+	ctx := cmd.Context()
+	var result error
+	record := func(kind, name string, err error) {
+		if errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(cmd.OutOrStdout(), "%s/%s already absent\n", kind, name)
+		} else if err != nil {
+			result = errors.Join(result, fmt.Errorf("delete %s %s: %w", kind, name, err))
+		} else {
+			fmt.Fprintf(cmd.OutOrStdout(), "%s/%s deleted\n", kind, name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.VM)) {
+		record("vm", name, ops.deleteVMs(ctx, manager.Request{Action: "vm-delete", Name: name}))
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Network)) {
+		_, err := ops.call(ctx, manager.Request{Action: "network-delete", Name: name})
+		record("network", name, err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Image)) {
+		record("image", name, ops.deleteImage(name))
+	}
+	return result
+}

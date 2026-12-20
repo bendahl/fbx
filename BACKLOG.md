@@ -33,7 +33,7 @@ tag workflow run before distribution; that evidence remains pending.
 
 **Recover cleanly from interrupted VM creation and deletion** · Idea
 
-The manager can persist a reservation before client-side staging succeeds. Deletion can release the registry entry before the CLI removes its disk. Review retry and recovery behavior in `pkg/virtualmachine/start.go`, `pkg/manager/server.go` and `cmd/vm.go`.
+The manager can persist a reservation before client-side staging succeeds. Deletion can release the registry entry before the CLI removes its disk. Review retry and recovery behavior in `pkg/virtualmachine/start.go`, `pkg/manager/server.go` and `cmd/infrastructure.go`.
 
 ### FBX-003
 
@@ -88,10 +88,11 @@ The maintainer requested backlog tracking only; do not implement yet.
 
 **Support a shared SSH public key for batch VM creation** · Idea
 
-`cmd/vm.go` rejects `--ssh-pubkey` with `vm start --all`, requiring
-`ssh_pubkey` in every VM definition. The maintainer confirmed this limitation
-while testing multiple VMs. Discuss a shared-key mechanism and its precedence
-relative to per-VM keys before implementation. No interface change is agreed.
+`fbx apply -f FILE` requires `ssh_pubkey` in every new VM definition.
+`fbx vm create` accepts `--ssh-pubkey` for imperative creation, while
+`vm start` now starts existing instances only. A shared YAML key or default
+could reduce repetition. Discuss its precedence relative to per-VM keys
+before implementation; no shared-key mechanism is agreed.
 
 ### FBX-006
 

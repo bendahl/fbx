@@ -1,9 +1,7 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,12 +9,11 @@ import (
 	"fbx/pkg/config"
 	"fbx/pkg/images"
 	"fbx/pkg/manager"
-	"fbx/pkg/virtualmachine"
 
 	"github.com/spf13/cobra"
 )
 
-func newVMCommand() *cobra.Command {
+func newVMCommand(ops operations) *cobra.Command {
 	group := commandGroup("vm", "Manage and provision virtual machines")
 	list := &cobra.Command{
 		Use:   "list",
@@ -31,9 +28,9 @@ func newVMCommand() *cobra.Command {
 		return listVMs(cmd, *all, *verbose)
 	}
 	group.AddCommand(
-		list, newStartCommand(), newProvisionCommand(),
-		newVMSelectionCommand("stop", "Stop virtual machines"),
-		newVMSelectionCommand("delete", "Delete virtual machines and their disks"),
+		list, newCreateCommand(ops), newStartCommand(ops), newProvisionCommand(),
+		newVMSelectionCommand("stop", "Stop virtual machines", ops),
+		newVMSelectionCommand("delete", "Delete virtual machines and their disks", ops),
 	)
 	return group
 }
@@ -60,7 +57,7 @@ func listVMs(cmd *cobra.Command, all, verbose bool) error {
 	return nil
 }
 
-func newVMSelectionCommand(action, description string) *cobra.Command {
+func newVMSelectionCommand(action, description string, ops operations) *cobra.Command {
 	var all bool
 	command := &cobra.Command{
 		Use:   action + " [name]",
@@ -71,14 +68,10 @@ func newVMSelectionCommand(action, description string) *cobra.Command {
 			if !all {
 				request.Name = args[0]
 			}
-			res, err := manager.Call(cmd.Context(), request)
-			for _, v := range res.VMs {
-				base, e := images.Home()
-				if e == nil {
-					e = os.RemoveAll(filepath.Join(base, "vms", v.ID))
-				}
-				err = errors.Join(err, e)
+			if action == "delete" {
+				return ops.deleteVMs(cmd.Context(), request)
 			}
+			_, err := ops.call(cmd.Context(), request)
 			return err
 		},
 	}
@@ -98,92 +91,69 @@ func diskSize(id string) float64 {
 	return float64(st.Size()) / 1e9
 }
 
-func newStartCommand() *cobra.Command {
+func newCreateCommand(ops operations) *cobra.Command {
+	var spec config.VM
 	command := &cobra.Command{
-		Use:     "start [name]",
-		Short:   "Start virtual machines",
-		Long:    "Start one VM by name or use --all with --config to start every VM in a YAML file. Per-VM flags override YAML settings for a new VM.",
-		Example: "  fbx vm start dev --config machines.yaml\n  fbx vm start --all --config machines.yaml",
+		Use:     "create <name>",
+		Short:   "Create a stopped virtual machine from command-line settings",
+		Long:    "Reserve a VM and prepare its disk and seed without starting it. Images and named networks must already be registered. Existing VMs retain their saved settings.",
+		Example: "  fbx vm create dev --image debian:13 --ssh-pubkey \"$(cat ~/.ssh/id_ed25519.pub)\"",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			v, err := ops.createVM(cmd.Context(), args[0], spec)
+			if err == nil {
+				printVM(cmd, v)
+			}
+			return err
+		},
 	}
 	fs := command.Flags()
-	var overrides config.VM
-	all := fs.Bool("all", false, "start all VMs in the config")
-	file := fs.String("config", "", "YAML configuration")
-	fs.StringVar(&overrides.Image, "image", "", "registered image name:tag")
-	fs.StringVar(&overrides.Network, "network", "", "registered network")
-	fs.StringVar(&overrides.IP, "ip", "", "guest IPv4 address")
-	fs.IntVar(&overrides.CPU, "cpu", 0, "number of vCPUs")
-	fs.IntVar(&overrides.Mem, "mem", 0, "guest RAM in MiB")
-	fs.Int64Var(&overrides.Disk, "disk", 0, "root disk capacity in GB")
-	fs.StringVar(&overrides.User, "user", "", "guest SSH user")
-	fs.StringVar(&overrides.Password, "password", "", "guest bcrypt password hash")
-	fs.StringVar(&overrides.SSHKey, "ssh-pubkey", "", "authorized OpenSSH public key")
-	command.Args = nameOrAll(all)
-	command.RunE = func(cmd *cobra.Command, args []string) error {
-		return startVM(cmd, args, *all, *file, overrides)
-	}
+	fs.StringVar(&spec.Image, "image", "", "registered image name:tag")
+	fs.StringVar(&spec.Network, "network", "", "registered network")
+	fs.StringVar(&spec.IP, "ip", "", "guest IPv4 address")
+	fs.IntVar(&spec.CPU, "cpu", 0, "number of vCPUs")
+	fs.IntVar(&spec.Mem, "mem", 0, "guest RAM in MiB")
+	fs.Int64Var(&spec.Disk, "disk", 0, "root disk capacity in GB")
+	fs.StringVar(&spec.User, "user", "", "guest SSH user")
+	fs.StringVar(&spec.Password, "password", "", "guest bcrypt password hash")
+	fs.StringVar(&spec.SSHKey, "ssh-pubkey", "", "authorized OpenSSH public key")
 	return command
 }
 
-func startVM(cmd *cobra.Command, names []string, all bool, file string, overrides config.VM) error {
-	fs := cmd.Flags()
-	if all && file == "" {
-		return errors.New("--all requires --config")
-	}
-	if all {
-		for _, name := range []string{"image", "network", "ip", "cpu", "mem", "disk", "user", "password", "ssh-pubkey"} {
-			if fs.Changed(name) {
-				return errors.New("per-VM flags cannot be combined with --all")
+func newStartCommand(ops operations) *cobra.Command {
+	var all bool
+	command := &cobra.Command{
+		Use:     "start [name]",
+		Short:   "Start existing virtual machines",
+		Long:    "Start one existing VM by name, or every registered VM with --all. Create VMs first with fbx vm create or fbx apply.",
+		Example: "  fbx vm start dev\n  fbx vm start --all",
+		Args:    nameOrAll(&all),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			names := args
+			if all {
+				res, err := ops.call(cmd.Context(), manager.Request{Action: "vm-list"})
+				if err != nil {
+					return err
+				}
+				for _, v := range res.VMs {
+					names = append(names, v.Name)
+				}
+				slices.Sort(names)
 			}
-		}
+			for _, name := range names {
+				v, err := ops.startVM(cmd.Context(), name)
+				if err != nil {
+					return fmt.Errorf("start %s: %w", name, err)
+				}
+				printVM(cmd, v)
+			}
+			return nil
+		},
 	}
-	var cfg config.File
-	if file != "" {
-		if err := config.Load(file, &cfg); err != nil {
-			return err
-		}
-	}
-	if all && len(cfg.VM) == 0 {
-		return errors.New("config contains no VMs")
-	}
-	if all {
-		names = slices.Sorted(maps.Keys(cfg.VM))
-	}
-	for _, name := range names {
-		if !config.Name(name) {
-			return fmt.Errorf("invalid VM name %q", name)
-		}
-		spec := cfg.VM[name]
-		if fs.Changed("image") {
-			spec.Image = overrides.Image
-		}
-		if fs.Changed("network") {
-			spec.Network = overrides.Network
-		}
-		if fs.Changed("ip") {
-			spec.IP = overrides.IP
-		}
-		if fs.Changed("cpu") {
-			spec.CPU = overrides.CPU
-		}
-		if fs.Changed("mem") {
-			spec.Mem = overrides.Mem
-		}
-		if fs.Changed("disk") {
-			spec.Disk = overrides.Disk
-		}
-		if fs.Changed("user") {
-			spec.User = overrides.User
-		}
-		if fs.Changed("password") {
-			spec.Password = overrides.Password
-		}
-		if fs.Changed("ssh-pubkey") {
-			spec.SSHKey = overrides.SSHKey
-		}
-		if err := virtualmachine.Start(cmd.Context(), name, spec, cfg); err != nil {
-			return fmt.Errorf("start %s: %w", name, err)
-		}
-	}
-	return nil
+	command.Flags().BoolVar(&all, "all", false, "start all registered VMs")
+	return command
+}
+
+func printVM(cmd *cobra.Command, v manager.Instance) {
+	fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", v.Name, v.ID, v.IP)
 }

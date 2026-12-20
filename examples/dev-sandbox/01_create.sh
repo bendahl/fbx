@@ -1,3 +1,7 @@
 #!/bin/bash
-echo "Starting dev vm"
-fbx vm start dev-one --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)" --config dev-vm.yaml
+set -euo pipefail
+
+echo "Creating sandbox infrastructure"
+fbx apply -f dev-vm.yaml
+echo "Starting dev VM"
+fbx vm start dev-one

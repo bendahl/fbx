@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -19,77 +20,116 @@ import (
 	"fbx/pkg/manager"
 )
 
-func Start(ctx context.Context, name string, spec config.VM, cfg config.File) error {
-	if os.Geteuid() == 0 {
-		return errors.New("start VMs as your regular account")
+// lifecycle keeps host operations explicit so orchestration can be tested without KVM.
+type lifecycle struct {
+	call        func(context.Context, manager.Request) (manager.Response, error)
+	home        func() (string, error)
+	uid         func() int
+	validateKey func(context.Context, string) error
+	stage       func(context.Context, string, string, manager.Instance) (string, error)
+	stderr      io.Writer
+}
+
+func localLifecycle() lifecycle {
+	return lifecycle{
+		call: manager.Call, home: images.Home, uid: os.Geteuid,
+		validateKey: validateKey, stage: stage, stderr: os.Stderr,
 	}
-	home, err := images.Home()
+}
+
+// Create reserves a VM and prepares its disk and seed without starting it.
+// Retrying creation preserves an existing definition and completes missing staging.
+func Create(ctx context.Context, name string, spec config.VM) (manager.Instance, error) {
+	return localLifecycle().create(ctx, name, spec)
+}
+
+// Start starts an existing VM using its saved definition and prepared assets.
+func Start(ctx context.Context, name string) (manager.Instance, error) {
+	return localLifecycle().start(ctx, name)
+}
+
+func (l lifecycle) create(ctx context.Context, name string, spec config.VM) (manager.Instance, error) {
+	if l.uid() == 0 {
+		return manager.Instance{}, errors.New("create VMs as your regular account")
+	}
+	if !config.Name(name) {
+		return manager.Instance{}, fmt.Errorf("invalid VM name %q", name)
+	}
+	home, err := l.home()
 	if err != nil {
-		return err
+		return manager.Instance{}, err
 	}
 	base := filepath.Join(home, "vms")
 	if err = os.MkdirAll(base, 0700); err != nil {
-		return err
+		return manager.Instance{}, err
 	}
 	lock, err := os.OpenFile(filepath.Join(base, "."+name+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
-		return err
+		return manager.Instance{}, err
 	}
 	defer lock.Close()
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
+		return manager.Instance{}, err
 	}
-	found, err := manager.Call(ctx, manager.Request{Action: "vm-get", Name: name})
+	found, err := l.call(ctx, manager.Request{Action: "vm-get", Name: name})
 	v := found.VM
 	if errors.Is(err, os.ErrNotExist) {
 		spec.Defaults()
 		if err = spec.Validate(); err != nil {
-			return err
-		}
-		if configImage, ok := cfg.Image[spec.Image]; ok {
-			if err = images.Create(ctx, spec.Image, configImage); err != nil {
-				return err
-			}
+			return manager.Instance{}, err
 		}
 		if _, err = os.Stat(filepath.Join(home, "images", spec.Image, "rootfs.ext4")); err != nil {
-			return fmt.Errorf("registered image %s: %w", spec.Image, err)
+			return manager.Instance{}, fmt.Errorf("registered image %s: %w", spec.Image, err)
 		}
-		if network, ok := cfg.Network[spec.Network]; ok {
-			if _, err = manager.Call(ctx, manager.Request{Action: "network-create", Name: spec.Network, CIDR: network.CIDR}); err != nil {
-				return err
-			}
+		if err = l.validateKey(ctx, spec.SSHKey); err != nil {
+			return manager.Instance{}, err
 		}
-		if err = validateKey(ctx, spec.SSHKey); err != nil {
-			return err
-		}
-		res, err := manager.Call(ctx, manager.Request{Action: "vm-reserve", Name: name, Spec: spec})
+		res, err := l.call(ctx, manager.Request{Action: "vm-reserve", Name: name, Spec: spec})
 		if err != nil {
-			return err
+			return manager.Instance{}, err
 		}
 		v = res.VM
 	} else if err != nil {
-		return err
+		return manager.Instance{}, err
 	}
 	target := filepath.Join(base, v.ID)
-	if _, err = os.Stat(target); os.IsNotExist(err) {
+	if st, err := os.Stat(target); os.IsNotExist(err) {
 		if spec.Password != "" {
 			v.Spec.Password = spec.Password
 		}
-		password, err := stage(ctx, base, target, v)
+		password, err := l.stage(ctx, base, target, v)
 		if err != nil {
-			return err
+			return manager.Instance{}, err
 		}
 		if password != "" {
-			fmt.Fprintf(os.Stderr, "Guest sudo password for %s: %s\n", name, password)
+			fmt.Fprintf(l.stderr, "Guest sudo password for %s: %s\n", name, password)
 		}
 	} else if err != nil {
-		return err
+		return manager.Instance{}, err
+	} else if !st.IsDir() {
+		return manager.Instance{}, errors.New("VM path is not a directory")
 	}
-	_, err = manager.Call(ctx, manager.Request{Action: "vm-start", Name: name})
-	if err == nil {
-		fmt.Printf("%s\t%s\t%s\n", v.Name, v.ID, v.IP)
+	return v, nil
+}
+
+func (l lifecycle) start(ctx context.Context, name string) (manager.Instance, error) {
+	if l.uid() == 0 {
+		return manager.Instance{}, errors.New("start VMs as your regular account")
 	}
-	return err
+	if !config.Name(name) {
+		return manager.Instance{}, fmt.Errorf("invalid VM name %q", name)
+	}
+	res, err := l.call(ctx, manager.Request{Action: "vm-get", Name: name})
+	if errors.Is(err, os.ErrNotExist) {
+		return manager.Instance{}, fmt.Errorf("VM %s does not exist; create it with fbx vm create or fbx apply: %w", name, err)
+	}
+	if err != nil {
+		return manager.Instance{}, err
+	}
+	if _, err := l.call(ctx, manager.Request{Action: "vm-start", Name: name}); err != nil {
+		return manager.Instance{}, err
+	}
+	return res.VM, nil
 }
 func validateKey(ctx context.Context, key string) error {
 	fields := strings.Fields(key)

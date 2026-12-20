@@ -10,6 +10,10 @@ import (
 
 // NewRootCommand constructs the FBX CLI and its internal service entry point.
 func NewRootCommand() *cobra.Command {
+	return newRootCommand(localOperations())
+}
+
+func newRootCommand(ops operations) *cobra.Command {
 	root := commandGroup("fbx", "Manage local Firecracker microVMs")
 	serve := &cobra.Command{
 		Use:          "__serve",
@@ -20,7 +24,7 @@ func NewRootCommand() *cobra.Command {
 			return manager.Serve(cmd.Context())
 		},
 	}
-	root.AddCommand(newFirecrackerCommand(), newManagerCommand(), newVMCommand(), newImageCommand(), newNetworkCommand(), newVersionCommand(), serve)
+	root.AddCommand(newFirecrackerCommand(), newManagerCommand(), newVMCommand(ops), newImageCommand(), newNetworkCommand(), newVersionCommand(), newFileCommand("apply", ops), newFileCommand("delete", ops), serve)
 	return root
 }
 

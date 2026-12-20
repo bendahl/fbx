@@ -20,7 +20,7 @@ func execute(t *testing.T, args ...string) (string, error) {
 
 func TestFlagsAfterVMName(t *testing.T) {
 	root := NewRootCommand()
-	root.SetArgs([]string{"vm", "start", "dev", "--cpu", "4", "--image=debian:13", "--help"})
+	root.SetArgs([]string{"vm", "create", "dev", "--cpu", "4", "--image=debian:13", "--help"})
 	root.SetOut(new(bytes.Buffer))
 	cmd, err := root.ExecuteC()
 	if err != nil {
@@ -47,7 +47,10 @@ func TestGeneratedHelpAndCompletion(t *testing.T) {
 	}{
 		{"--help", "Available Commands:"},
 		{"version --help", "installed manager versions"},
-		{"help vm start", "--ssh-pubkey"},
+		{"help vm create", "--ssh-pubkey"},
+		{"help vm start", "--all"},
+		{"apply --help", "-f, --file"},
+		{"delete --help", "-f, --file"},
 		{"vm list -av --help", "-a, --all"},
 		{"vm list --a --v --help", "-v, --verbose"},
 		{"vm provision -K --help", "-K, --ask-become-pass"},
@@ -56,7 +59,8 @@ func TestGeneratedHelpAndCompletion(t *testing.T) {
 		{"image create --help", "--digest"},
 		{"network delete --help", "--all"},
 		{"completion bash", "__start_fbx"},
-		{"__complete vm start --c", "--cpu"},
+		{"__complete vm create --c", "--cpu"},
+		{"__complete apply --f", "--file"},
 	} {
 		t.Run(test.args, func(t *testing.T) {
 			output, err := execute(t, strings.Fields(test.args)...)
@@ -71,7 +75,9 @@ func TestInvalidCommands(t *testing.T) {
 	for _, args := range []string{
 		"version extra",
 		"manager upgrade extra", "vm unknown", "image list extra", "network create missing", "firecracker start extra",
-		"vm start", "vm start --all", "vm start --all --config missing --cpu 2",
+		"vm start", "vm create", "vm create dev --config missing",
+		"vm create dev --all", "vm start dev --image image:1", "vm start --all --config missing --cpu 2",
+		"apply", "delete", "apply extra -f missing", "delete extra -f missing",
 		"vm stop dev --all", "vm delete dev --all", "vm provision dev", "vm list --cpu 2",
 		"image delete", "network delete dev --all",
 	} {

@@ -26,7 +26,7 @@ diagnostics. See [BACKLOG.md](BACKLOG.md) for open work and
 
 ## Help and Bash Completion
 
-Run `fbx --help` to list commands and `fbx help vm start` to see startup flags and examples.
+Run `fbx --help` to list commands and `fbx help vm create` to see creation flags and examples.
 With `bash-completion` installed, load completions in the current Bash session with
 `source <(fbx completion bash)`.
 
@@ -139,32 +139,54 @@ restart until the next service start. A stopped service stays stopped.
 Both prompts default to no. Use `fbx firecracker upgrade` separately to
 update Firecracker and the jailer.
 
-## Define and start VMs
+## Create and start VMs
 
 Set `RAW_IMAGE_URL` to a compatible raw image URL and `RAW_IMAGE_DIGEST` to its published digest, including the algorithm prefix.
 
 ```bash
 fbx network create dev 172.30.240.0/29
 fbx image create "$RAW_IMAGE_URL" debian:13 --digest "$RAW_IMAGE_DIGEST"
-fbx vm start dev-one --image debian:13 --network dev --ip 172.30.240.2 --cpu 2 --mem 1024 --disk 8 --user sandbox --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
-fbx vm start dev-two --image debian:13 --network dev --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
+fbx vm create dev-one --image debian:13 --network dev --ip 172.30.240.2 --cpu 2 --mem 1024 --disk 8 --user sandbox --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
+fbx vm create dev-two --image debian:13 --network dev --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
+fbx vm start dev-one
+fbx vm start dev-two
 fbx vm list -a -v
 ```
 
-Alternatively, define the infrastructure in YAML as in the [development sandbox](./examples/dev-sandbox/).
-The top-level `network`, `image`, and `vm` maps are keyed by name.
-When starting from YAML, referenced networks and images are registered on demand.
-When creating a single VM, explicitly supplied flags override the corresponding YAML fields.
-For example, the sandbox supplies the SSH public key at creation time.
+`fbx vm create` reserves the instance and prepares its writable disk and cloud-init
+seed, leaving the VM stopped. It takes command-line settings only. Images and
+named networks must already be registered; omitting `--network` allows FBX to
+allocate the default network. `fbx vm start` starts an existing instance using
+its saved settings and prepared files. It never creates an instance or its disk.
+Use `fbx vm start --all` to start every instance registered to your account.
+
+Alternatively, define infrastructure in YAML as in the
+[development sandbox](./examples/dev-sandbox/). The top-level `network`, `image`,
+and `vm` maps are keyed by name. Put an OpenSSH public key in each VM's
+`ssh_pubkey` field before applying the file.
 
 ```bash
-fbx vm start dev-one --config examples/dev-sandbox/dev-vm.yaml --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)"
+fbx apply -f examples/dev-sandbox/dev-vm.yaml
+fbx vm start dev-one
 ```
 
-Use a new VM name to try a different definition. The `--all` form requires `--config` and rejects per-VM overrides.
-For batch creation, include `ssh_pubkey` in each VM definition; `--ssh-pubkey` cannot be combined with `--all`.
-Saved VMs retain their configuration across stops.
-Deleting and recreating a VM replaces that configuration and its writable disk.
+`fbx apply --file FILE` creates every listed network, image and VM, including
+networks and images not referenced by a VM. It creates networks first, then
+images, then VMs, with names sorted within each group. It leaves new VMs stopped
+and never runs provisioning. VM references omitted from the file must already
+exist, except for the automatically allocated default network.
+
+Repeated apply reuses matching images and networks and preserves existing VM
+settings and disks. Conflicting image sources or network CIDRs are rejected;
+apply does not update existing VM definitions or prune resources omitted from
+the file. It stops on the first failure and retains resources already created.
+Retrying apply or VM creation completes a reservation whose VM directory is
+missing. Repeating `vm create` also preserves the saved definition. Use a new
+VM name, or delete and recreate the VM, to apply a different definition.
+Deleting and recreating removes the old writable disk.
+
+`--config` has been removed. Creation flags belong to `vm create`; YAML files
+belong to `apply -f`. Files must contain one YAML document with known fields.
 
 The first usable address is the bridge gateway.
 A VM gets the next unassigned address if `--ip` is omitted; explicit addresses are checked against all running and stopped VMs in the subnet.
@@ -188,7 +210,8 @@ Provisioning is completely separate from VM configuration and startup.
 Keep tasks in a separate YAML taskfile and run
 `fbx vm provision <name> <taskfile>` explicitly against a running VM.
 Inline provisioning in the VM configuration is unsupported, and
-`fbx vm start` never runs provisioning tasks automatically.
+`fbx vm create`, `fbx apply` and `fbx vm start` never run provisioning tasks
+automatically.
 
 A YAML task file defines an ordered list of named provisioning steps. Each step uses one provisioner.
 
@@ -239,6 +262,20 @@ Network deletion requires that no VM still references the network.
 `image delete --all` and `network delete --all` require confirmation.
 Deleting an image removes its registered template.
 Existing VMs have independent writable copies, and raw downloads stay cached.
+
+To remove infrastructure described in a YAML file, use:
+
+```bash
+fbx delete -f examples/dev-sandbox/dev-vm.yaml
+```
+
+`fbx delete --file FILE` stops and deletes the listed VMs and their disks,
+then deletes listed networks and images. Resources already removed are skipped,
+so deletion can be repeated after partial cleanup. Other failures are reported
+while cleanup continues for the remaining entries. A network still referenced
+by an unlisted VM is retained and reported as an error. Resources not named in
+the file, including an implicitly allocated default network, are retained.
+File-based deletion does not prompt for confirmation. Raw image caches remain.
 
 ## Control Plane
 
