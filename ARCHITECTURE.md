@@ -210,6 +210,11 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
 - **Configuration.** Explicit `--config` supplies named definitions. Single-VM
   flags override YAML for creation, then defaults fill gaps. Existing VMs use
   saved settings. `--all` uses the VM definitions in the selected file.
+- **Disk tools.** Disk operations inject a private command runner per operation.
+  The production runner in `pkg/disk/command.go` resolves utilities through
+  `pkg/host`, fixes the locale to C, supports staging working directories and
+  explicitly accepted exit codes, and preserves command diagnostics in errors.
+  Public disk functions supply this runner; unit tests supply recording fakes.
 - **Concurrency.** The CLI locks starts by VM name. The manager serializes
   requests with a mutex and publishes registry updates by renaming a temporary
   `.state-*` file. Live status comes from supervised processes.

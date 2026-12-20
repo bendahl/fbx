@@ -49,6 +49,12 @@ The OpenSSH client skips host-key verification. Evaluate how to authenticate dis
 
 A single mutex covers dispatch, including potentially slow VM starts and stops. Measure the impact on independent requests before changing the locking model.
 
+### FBX-009
+
+**Correct outdated kernel error guidance** · Idea
+
+`pkg/disk/disk.go` recommends `vm.kernel` when boot assets or the kernel header are unsupported, but `config.VM` has no such field. Update the messages to give an implemented recovery path without implying that this configuration setting exists. No kernel configuration feature is agreed.
+
 ## Features under consideration
 
 ### FBX-006

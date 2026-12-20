@@ -2,7 +2,7 @@
 
 ## Current focus
 
-Review readability and maintainability module by module. The agreed tests for `pkg/digest` and both source files in `pkg/config` are complete; implementation refactoring remains a discussion item. Live jailed boot and shared-network verification remain pending under [FBX-001](BACKLOG.md#fbx-001).
+Review readability and maintainability module by module. Tests for `pkg/digest`, `pkg/config` and `pkg/disk/disk.go` are complete. Disk operations now inject a private command runner. Further refactoring remains a discussion item. Live jailed boot and shared-network verification remain pending under [FBX-001](BACKLOG.md#fbx-001).
 
 ## Implementation status
 
@@ -13,6 +13,7 @@ Review readability and maintainability module by module. The agreed tests for `p
 
 ## Recent changes
 
+- `pkg/disk/command.go` centralizes tool lookup, execution, working directories, locale, accepted exit codes and diagnostics. Public disk signatures are unchanged. Expanded `disk_test.go` covers parsing, import, resize ordering, kernel checks, boot extraction and fstab adaptation; `command_test.go` exercises the process adapter through the test binary. Partial imports retain the existing caller-owned staging contract. See [FBX-009](BACKLOG.md#fbx-009) for deferred diagnostic guidance.
 - `pkg/config/config_test.go` tests naming, VM defaults and validation, strict YAML loading, error propagation and password exclusion from JSON through the public API. `provisioner_test.go` adds step validation, constructor selection and errors, offline planning, elevation, transfer direction and YAML fields. Fixtures use temporary files, recording remotes and synthetic placeholders. Runtime code is unchanged.
 - `pkg/digest/digest_test.go` tests the public API from `digest_test`: supported algorithms, known checksums, normalization, malformed input, length boundaries, error results and independent hashers. Runtime code is unchanged.
 - `fbx version` reads CLI and installed manager build metadata. Use `./build.sh install` to preserve the nearest tag for development builds.
@@ -26,6 +27,7 @@ Review readability and maintainability module by module. The agreed tests for `p
 
 | Evidence | Result |
 | --- | --- |
+| Disk runner and tests | Package statement coverage increased from 18.9% to 94.3%. Formatting, build, full tests, coverage and vet passed. The vulnerability scan found no affected symbols or imported packages, with 17 module advisories without affected calls. All disk tests ran using temporary files, fakes and the test binary, requiring no root or disk utilities. The existing manager Unix-socket test skipped under sandbox restrictions. Real disk-tool interoperability and live KVM checks were not run. |
 | Configuration and provisioner-step unit tests | Both source files in `pkg/config` have 100% statement coverage. Formatting, build, full tests, coverage and vet passed. The vulnerability scan found no affected symbols or imported packages, with the same 17 module advisories without affected calls. The existing manager Unix-socket test skipped under sandbox restrictions; all configuration tests ran. Remote operations were simulated; live provisioning remains pending. |
 | Digest unit tests | 100% statement coverage using only in-memory fixtures and the standard library. Formatting, build, full tests, coverage and vet passed. The vulnerability scan found no affected symbols or imported packages; it reported 17 module advisories without affected calls. The existing manager Unix-socket test skipped because the sandbox denied socket creation. |
 | Version command | Verified untagged, release and post-release builds in a temporary Git repository, plus a temporary CLI installation. Formatting, build, tests, coverage, vet and vulnerability checks passed. The host has no installed manager. |

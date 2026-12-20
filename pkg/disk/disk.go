@@ -1,22 +1,18 @@
 package disk
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"syscall"
-
-	"fbx/pkg/host"
 )
 
 const sectorSize = 512
@@ -99,6 +95,10 @@ func rootRegion(r io.ReaderAt, size int64) (diskRegion, error) {
 }
 
 func Import(ctx context.Context, source, dest string, sizeGB int64) (bool, error) {
+	return (diskOperations{run: runDiskCommand}).importDisk(ctx, source, dest, sizeGB)
+}
+
+func (d diskOperations) importDisk(ctx context.Context, source, dest string, sizeGB int64) (bool, error) {
 	input, err := os.OpenFile(source, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false, err
@@ -129,18 +129,18 @@ func Import(ctx context.Context, source, dest string, sizeGB int64) (bool, error
 		return false, err
 	}
 	if sizeGB != 0 {
-		if err := resizeDisk(ctx, dest, region.size, sizeGB*1_000_000_000); err != nil {
+		if err := d.resizeDisk(ctx, dest, region.size, sizeGB*1_000_000_000); err != nil {
 			return false, err
 		}
 	}
 	return region.offset != 0, nil
 }
 
-func resizeDisk(ctx context.Context, disk string, current, target int64) error {
+func (d diskOperations) resizeDisk(ctx context.Context, disk string, current, target int64) error {
 	if target == current {
 		return nil
 	}
-	if _, err := diskTool(ctx, "e2fsck", []string{"-f", "-p", disk}, 1); err != nil {
+	if _, err := d.tool(ctx, "e2fsck", []string{"-f", "-p", disk}, 1); err != nil {
 		return err
 	}
 	if target > current {
@@ -152,33 +152,20 @@ func resizeDisk(ctx context.Context, disk string, current, target int64) error {
 	if target < current {
 		args = append(args, fmt.Sprintf("%dK", target/1024))
 	}
-	if _, err := diskTool(ctx, "resize2fs", args); err != nil {
+	if _, err := d.tool(ctx, "resize2fs", args); err != nil {
 		return err
 	}
 	return os.Truncate(disk, target)
 }
 
-func diskTool(ctx context.Context, name string, args []string, successCodes ...int) ([]byte, error) {
-	path, err := host.Tool(name)
-	if err != nil {
-		return nil, err
-	}
-	command := exec.CommandContext(ctx, path, args...)
-	command.Env = []string{"LANG=C", "LC_ALL=C"}
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	out, err := command.Output()
-	var exit *exec.ExitError
-	if err != nil && !(errors.As(err, &exit) && slices.Contains(successCodes, exit.ExitCode())) {
-		return nil, fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(stderr.String()+"\n"+string(out)))
-	}
-	return out, nil
-}
-
 var kernelName = regexp.MustCompile(`^vmlinuz-([0-9][A-Za-z0-9.+_~-]*)$`)
 
 func ExtractBoot(ctx context.Context, disk, dir string) error {
-	names, err := diskTool(ctx, "debugfs", []string{"-R", "ls -p /boot", disk})
+	return (diskOperations{run: runDiskCommand}).extractBoot(ctx, disk, dir)
+}
+
+func (d diskOperations) extractBoot(ctx context.Context, disk, dir string) error {
+	names, err := d.tool(ctx, "debugfs", []string{"-R", "ls -p /boot", disk})
 	if err != nil {
 		return err
 	}
@@ -196,7 +183,7 @@ func ExtractBoot(ctx context.Context, disk, dir string) error {
 	}
 	// Debian's image normally contains one pair. Prefer its selected /vmlinuz
 	// when available and otherwise reject ambiguity rather than boot an arbitrary pair.
-	link, _ := diskTool(ctx, "debugfs", []string{"-R", "stat /vmlinuz", disk})
+	link, _ := d.tool(ctx, "debugfs", []string{"-R", "stat /vmlinuz", disk})
 	for _, version := range versions {
 		if strings.Contains(string(link), `"boot/vmlinuz-`+version+`"`) {
 			versions = []string{version}
@@ -219,15 +206,10 @@ func ExtractBoot(ctx context.Context, disk, dir string) error {
 		if err != nil {
 			return err
 		}
-		debugfs, err := host.Tool("debugfs")
-		if err != nil {
-			return err
-		}
-		command := exec.CommandContext(ctx, debugfs, "-R", "dump /boot/"+asset.source+" "+asset.dest, path)
-		command.Dir = stage
-		command.Env = []string{"LANG=C", "LC_ALL=C"}
-		if out, err := command.CombinedOutput(); err != nil {
-			return fmt.Errorf("extract %s: %w: %s", asset.source, err, out)
+		if _, err := d.run(ctx, diskCommand{
+			tool: "debugfs", args: []string{"-R", "dump /boot/" + asset.source + " " + asset.dest, path}, dir: stage,
+		}); err != nil {
+			return fmt.Errorf("extract %s: %w", asset.source, err)
 		}
 		extracted := filepath.Join(stage, asset.dest)
 		if asset.dest == "kernel" {
@@ -261,7 +243,11 @@ func checkGuestKernel(path string) error {
 
 // The extracted filesystem keeps its UUID but has no original EFI or swap partitions.
 func AdaptFstab(ctx context.Context, disk string) error {
-	content, err := diskTool(ctx, "debugfs", []string{"-R", "cat /etc/fstab", disk})
+	return (diskOperations{run: runDiskCommand}).adaptFstab(ctx, disk)
+}
+
+func (d diskOperations) adaptFstab(ctx context.Context, disk string) error {
+	content, err := d.tool(ctx, "debugfs", []string{"-R", "cat /etc/fstab", disk})
 	if err != nil {
 		return err
 	}
@@ -301,21 +287,16 @@ func AdaptFstab(ctx context.Context, disk string) error {
 	if err := os.WriteFile(filepath.Join(stage, "commands"), []byte(batch), 0600); err != nil {
 		return err
 	}
-	tool, err := host.Tool("debugfs")
-	if err != nil {
-		return err
-	}
 	disk, err = filepath.Abs(disk)
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, tool, "-w", "-f", "commands", disk)
-	cmd.Dir = stage
-	cmd.Env = []string{"LANG=C", "LC_ALL=C"}
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("update guest fstab: %w: %s", err, output)
+	if _, err := d.run(ctx, diskCommand{
+		tool: "debugfs", args: []string{"-w", "-f", "commands", disk}, dir: stage,
+	}); err != nil {
+		return fmt.Errorf("update guest fstab: %w", err)
 	}
-	actual, err := diskTool(ctx, "debugfs", []string{"-R", "cat /etc/fstab", disk})
+	actual, err := d.tool(ctx, "debugfs", []string{"-R", "cat /etc/fstab", disk})
 	if err != nil {
 		return err
 	}
