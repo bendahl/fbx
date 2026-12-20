@@ -1,4 +1,4 @@
-# FBX — Firecracker sandboxes for development
+# FBX - Firecracker Sandboxes for Development
 
 FBX manages jailed Firecracker microVMs on a Linux host. Define VMs, images
 and networks with CLI commands or YAML files. You can use FBX to run a local
@@ -12,7 +12,7 @@ before managing networks or VMs. Each running VM has its own jailed Firecracker
 process, API socket, writable disk and TAP device. VMs on the same named
 subnet share a bridge and can reach each other directly.
 
-## Development status
+## Development Status
 
 FBX is an experimental early alpha. The core CLI and manager features are
 implemented. Maintainer host testing confirmed jailed boot, SSH, shared
@@ -24,13 +24,13 @@ recovery from interrupted creation or deletion, and limited boot failure
 diagnostics. See [BACKLOG.md](BACKLOG.md) for open work and
 [STATE.md](STATE.md) for the latest verification results.
 
-## Help and Bash completion
+## Help and Bash Completion
 
 Run `fbx --help` to list commands and `fbx help vm start` to see startup flags and examples.
 With `bash-completion` installed, load completions in the current Bash session with
 `source <(fbx completion bash)`.
 
-## Install on the host
+## Install on the Host
 
 ### Prerequisites
 
@@ -98,7 +98,7 @@ The installer stages the verified replacement before switching the installed pai
 The service binary is installed by `firecracker install`.
 See the [official Firecracker Getting Started guide](https://github.com/firecracker-microvm/firecracker/blob/main/docs/getting-started.md#getting-a-firecracker-binary) for Firecracker prerequisites and release details.
 
-### Check FBX versions
+### Check FBX Versions
 
 Run `fbx version` to see the CLI and installed manager on separate lines.
 The manager line describes the file on disk, including after a deferred restart.
@@ -110,7 +110,7 @@ Development builds show `(dev)` and the nearest reachable tag, falling back
 to the commit hash when no tag is available. Plain Go builds use Go's embedded
 version and revision, which may omit the previous tag.
 
-### Tagged Linux builds
+### Tagged Linux Builds
 
 Pushing any Git tag runs the [Tagged Linux builds workflow](.github/workflows/tag-build.yml).
 It uses Go 1.27.5 as declared in `go.mod`, runs the unit tests on the Linux
@@ -123,7 +123,7 @@ Each archive contains the `fbx` executable, `LICENSE` and `NOTICE`.
 Artifacts use the repository's configured retention period. The workflow
 does not create a GitHub Release or run host integration tests.
 
-### Upgrade the FBX manager
+### Upgrade the FBX Manager
 
 After updating the CLI, run the following command to install that executable
 as the manager at `/usr/local/libexec/fbx`.
@@ -217,7 +217,7 @@ The client uses OpenSSH keys or ssh-agent.
 Provisioning skips host-key checking and leaves `known_hosts` untouched.
 Recursive transfers skip symlinks.
 
-## Stop and delete
+## Stop and Delete
 
 ```bash
 fbx vm stop dev-one
@@ -240,7 +240,7 @@ Network deletion requires that no VM still references the network.
 Deleting an image removes its registered template.
 Existing VMs have independent writable copies, and raw downloads stay cached.
 
-## Control plane
+## Control Plane
 
 The CLI authenticates to the root service through the group-restricted local Unix socket at `/run/fbx/manager.sock`.
 The manager scopes requests to the Unix peer's UID.
