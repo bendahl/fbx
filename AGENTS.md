@@ -41,7 +41,7 @@ Keep user-owned image preparation and provisioning in the CLI. Scope manager ope
 
 ## Verify changes
 
-After code changes, run these checks from the repository root. Review formatting findings and format only files in scope. Resolve defects introduced by the change and rerun affected checks.
+After code changes in Go code, run these checks from the repository root. Review formatting findings and format only files in scope. Resolve defects introduced by the change and rerun affected checks.
 
 ```bash
 gofmt -l .
