@@ -10,19 +10,6 @@ Track open work here. [STATE.md](STATE.md) holds the current handover. [ARCHITEC
 - Add a priority when agreed. Record the observed behavior and acceptance criteria for actionable work. Include relevant source paths when useful.
 - When acceptance criteria are met, record verification in the handover and remove the completed entry. Git preserves its history.
 
-## Verification and defects
-
-### FBX-001
-
-**Verify jailed boot and shared networking** · Needs verification
-
-Firecracker returned HTTP 400 at `/boot-source` because the jail identity could not read the kernel. The fix in `pkg/manager/firecracker.go` passed a permissions regression test. Live confirmation is pending.
-
-- [ ] Start two disposable VMs on one named subnet using the updated installed manager.
-- [ ] Confirm distinct VM IPs, SSH from the host, guest-to-guest connectivity and internet access.
-- [ ] Run a provisioning task and verify its effect inside the guest.
-- [ ] Stop and restart one VM. Verify its IP and disk contents persist and the other VM stays reachable.
-
 ## Improvements and technical debt
 
 ### FBX-002
@@ -55,7 +42,39 @@ A single mutex covers dispatch, including potentially slow VM starts and stops. 
 
 `pkg/disk/disk.go` recommends `vm.kernel` when boot assets or the kernel header are unsupported, but `config.VM` has no such field. Update the messages to give an implemented recovery path without implying that this configuration setting exists. No kernel configuration feature is agreed.
 
+### FBX-010
+
+**Expand lifecycle and privileged-manager tests** · Idea
+
+The public-preview review measured 26.4% overall statement coverage and 7.3%
+for `pkg/manager`. Image operations, VM orchestration and the SSH client had
+0% package coverage. Prioritize peer authorization, per-user ownership,
+persistence failures, partial-start cleanup and retry behavior when further
+test work is authorized. See `pkg/manager`, `pkg/images`,
+`pkg/virtualmachine` and `pkg/sshclient`.
+
 ## Features under consideration
+
+### FBX-012
+
+**Inline provisioning in VM configuration** · Deferred
+
+Provisioning currently requires a separate YAML taskfile and an explicit
+`fbx vm provision <name> <taskfile>` invocation; VM configuration cannot
+contain provisioning steps. Consider allowing per-VM inline steps using the
+existing task format while retaining separate taskfiles. Execution timing,
+rerun behavior and the command interface remain design questions. See
+`pkg/config/config.go`, `pkg/config/provisioner.go` and `cmd/provision.go`.
+The maintainer requested backlog tracking only; do not implement yet.
+
+### FBX-011
+
+**Support a shared SSH public key for batch VM creation** · Idea
+
+`cmd/vm.go` rejects `--ssh-pubkey` with `vm start --all`, requiring
+`ssh_pubkey` in every VM definition. The maintainer confirmed this limitation
+while testing multiple VMs. Discuss a shared-key mechanism and its precedence
+relative to per-VM keys before implementation. No interface change is agreed.
 
 ### FBX-006
 
