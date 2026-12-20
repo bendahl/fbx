@@ -119,9 +119,15 @@ images and networks are reused; conflicting definitions fail. Apply stops on
 the first failure, retains earlier work and performs no pruning or startup.
 
 `fbx vm start` requires an existing registration and prepared assets. It does
-not reserve instances or stage missing disks. `--all` selects the invoking
-user's registered VMs. Startup returns when Firecracker accepts the boot action.
-Guest boot, cloud-init completion and SSH readiness can follow later.
+not reserve instances or stage missing disks. It accepts exactly one selector:
+a VM name, `--all` for the invoking user's registered VMs, or `--file` (`-f`)
+for the names in a YAML file's `vm` map. File selection ignores creation settings
+and uses the saved definitions. It validates the file and every VM name before
+starting anything, rejects files with no VMs, then attempts all selected names
+in alphabetical order and returns combined errors for missing or failed VMs.
+Named and `--all` startup retain their existing stop-on-first-error behavior.
+Startup returns when Firecracker accepts the boot action. Guest boot, cloud-init
+completion and SSH readiness can follow later.
 
 ### 6.2 Shutdown and deletion
 
@@ -230,7 +236,8 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   Elevated tasks use guest sudo. `-K` prompts once for the guest password.
 - **Configuration.** `vm create` takes per-VM CLI settings and applies defaults.
   Top-level `apply` and `delete` take explicit `--file` (`-f`) YAML files with
-  named network, image and VM definitions. No command accepts `--config` or
+  named network, image and VM definitions. `vm start --file` reads that format
+  only to select existing VM names. No command accepts `--config` or
   loads a home configuration implicitly. Existing VMs use saved settings.
   Apply creates resources without starting or provisioning guests; delete
   targets only names explicitly listed in the file.

@@ -159,6 +159,9 @@ named networks must already be registered; omitting `--network` allows FBX to
 allocate the default network. `fbx vm start` starts an existing instance using
 its saved settings and prepared files. It never creates an instance or its disk.
 Use `fbx vm start --all` to start every instance registered to your account.
+Use `fbx vm start -f FILE` (or `--file FILE`) to start the VM names listed in
+that YAML file. Supply exactly one selector: a VM name, `--all`, or `--file`.
+Selectors cannot be combined.
 
 Alternatively, define infrastructure in YAML as in the
 [development sandbox](./examples/dev-sandbox/). The top-level `network`, `image`,
@@ -167,7 +170,7 @@ and `vm` maps are keyed by name. Put an OpenSSH public key in each VM's
 
 ```bash
 fbx apply -f examples/dev-sandbox/dev-vm.yaml
-fbx vm start dev-one
+fbx vm start -f examples/dev-sandbox/dev-vm.yaml
 ```
 
 `fbx apply --file FILE` creates every listed network, image and VM, including
@@ -185,8 +188,17 @@ missing. Repeating `vm create` also preserves the saved definition. Use a new
 VM name, or delete and recreate the VM, to apply a different definition.
 Deleting and recreating removes the old writable disk.
 
-`--config` has been removed. Creation flags belong to `vm create`; YAML files
-belong to `apply -f`. Files must contain one YAML document with known fields.
+`vm start -f` uses the file only to select VM names, in alphabetical order.
+It uses each existing instance's saved settings and ignores creation values
+and image/network definitions. It attempts every selected VM and returns a
+combined error if any are missing or fail to start. Successful starts are
+retained. Invalid YAML, invalid VM names, and files containing no VMs are
+rejected before any startup attempts. It never imports images, registers
+networks or VMs, or prepares missing VM disks.
+
+`--config` has been removed. Creation flags belong to `vm create`; use `apply -f`
+for YAML creation and `vm start -f` for starting existing instances selected by
+YAML. Files must contain one YAML document with known fields.
 
 The first usable address is the bridge gateway.
 A VM gets the next unassigned address if `--ip` is omitted; explicit addresses are checked against all running and stopped VMs in the subnet.

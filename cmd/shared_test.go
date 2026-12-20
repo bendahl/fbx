@@ -49,6 +49,7 @@ func TestGeneratedHelpAndCompletion(t *testing.T) {
 		{"version --help", "installed manager versions"},
 		{"help vm create", "--ssh-pubkey"},
 		{"help vm start", "--all"},
+		{"vm start --help", "-f, --file"},
 		{"apply --help", "-f, --file"},
 		{"delete --help", "-f, --file"},
 		{"vm list -av --help", "-a, --all"},
@@ -61,6 +62,7 @@ func TestGeneratedHelpAndCompletion(t *testing.T) {
 		{"completion bash", "__start_fbx"},
 		{"__complete vm create --c", "--cpu"},
 		{"__complete apply --f", "--file"},
+		{"__complete vm start --f", "--file"},
 	} {
 		t.Run(test.args, func(t *testing.T) {
 			output, err := execute(t, strings.Fields(test.args)...)

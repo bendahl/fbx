@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -122,15 +124,45 @@ func newCreateCommand(ops operations) *cobra.Command {
 
 func newStartCommand(ops operations) *cobra.Command {
 	var all bool
+	var file string
 	command := &cobra.Command{
 		Use:     "start [name]",
 		Short:   "Start existing virtual machines",
-		Long:    "Start one existing VM by name, or every registered VM with --all. Create VMs first with fbx vm create or fbx apply.",
-		Example: "  fbx vm start dev\n  fbx vm start --all",
-		Args:    nameOrAll(&all),
+		Long:    "Start existing VMs using exactly one selector: a name, --all for every registered VM, or --file for VM names listed in YAML. File settings never create or reconfigure resources. File-based startup attempts every listed VM and returns all failures. Create VMs first with fbx vm create or fbx apply.",
+		Example: "  fbx vm start dev\n  fbx vm start --all\n  fbx vm start -f machines.yaml",
+		Args: func(cmd *cobra.Command, args []string) error {
+			selectors := len(args)
+			for _, flag := range []string{"all", "file"} {
+				if cmd.Flags().Changed(flag) {
+					selectors++
+				}
+			}
+			if selectors != 1 || (cmd.Flags().Changed("all") && !all) {
+				return errors.New("specify exactly one VM name, --all, or --file")
+			}
+			if cmd.Flags().Changed("file") && file == "" {
+				return errors.New("--file must name a YAML configuration")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			names := args
-			if all {
+			fromFile := cmd.Flags().Changed("file")
+			if fromFile {
+				var cfg config.File
+				if err := config.Load(file, &cfg); err != nil {
+					return err
+				}
+				names = slices.Sorted(maps.Keys(cfg.VM))
+				if len(names) == 0 {
+					return errors.New("file contains no VMs")
+				}
+				for _, name := range names {
+					if !config.Name(name) {
+						return fmt.Errorf("invalid VM name %q", name)
+					}
+				}
+			} else if all {
 				res, err := ops.call(cmd.Context(), manager.Request{Action: "vm-list"})
 				if err != nil {
 					return err
@@ -140,17 +172,26 @@ func newStartCommand(ops operations) *cobra.Command {
 				}
 				slices.Sort(names)
 			}
+			var result error
 			for _, name := range names {
 				v, err := ops.startVM(cmd.Context(), name)
 				if err != nil {
-					return fmt.Errorf("start %s: %w", name, err)
+					err = fmt.Errorf("start %s: %w", name, err)
+					if !fromFile {
+						return err
+					}
+					result = errors.Join(result, err)
+					continue
 				}
 				printVM(cmd, v)
 			}
-			return nil
+			return result
 		},
 	}
 	command.Flags().BoolVar(&all, "all", false, "start all registered VMs")
+	command.Flags().StringVarP(&file, "file", "f", "", "start VM names listed in a YAML configuration")
+	command.MarkFlagsMutuallyExclusive("all", "file")
+	_ = command.MarkFlagFilename("file", "yaml", "yml")
 	return command
 }
 

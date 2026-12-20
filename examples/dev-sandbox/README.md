@@ -13,9 +13,9 @@ relative paths resolve correctly.
 2. Run `./00_start_firecracker.sh` to start the manager. Systemd may require
    authorization.
 3. Run `./01_create.sh` to apply the YAML infrastructure and then start
-   `dev-one`. Apply alone creates stopped VMs. The example uses a bcrypt hash
-   for a test password.
-   To generate a new sudo password, omit `password` before creating the VM.
+   its listed VMs with `fbx vm start -f dev-vm.yaml`. Apply alone creates stopped
+   VMs. The example uses a bcrypt hash for a test password. To generate a new
+   sudo password, omit `password` before creating the VM.
    FBX displays the generated password once when it creates the disk.
 4. Run `./02_provision.sh` and enter the guest sudo password when prompted.
    The [provisioning tasks](provisioner.yaml) run [vm-setup.sh](vm-setup.sh)
@@ -27,6 +27,10 @@ home directory. To supply your own password, set `password` to a bcrypt
 hash in a private configuration file and pass that file to `fbx apply -f` before
 starting the VM.
 You can generate a hash interactively with `mkpasswd -m bcrypt`.
+
+To start already created VMs without applying the file again, run
+`fbx vm start -f dev-vm.yaml`. It reports missing or failed VMs and continues
+through all listed names. Supply exactly one of a name, `--all`, or `--file`.
 
 FBX reuses saved settings when you restart a VM. Deleting and recreating
 the VM applies a new definition and removes the old writable disk.
