@@ -55,7 +55,9 @@ func TestVMFileSelectionValidatesBeforeManagerOperations(t *testing.T) {
 				{"malformed YAML", "vm: [", "yaml"},
 				{"unknown field", "vm: {dev: {unknown: value}}", "unknown"},
 				{"wrong field type", "vm: {dev: {cpu: many}}", "int"},
-				{"wrong taskfile type", "vm: {dev: {taskfile: [tasks.yaml]}}", "string"},
+				{"scalar taskfiles", "vm: {dev: {taskfiles: tasks.yaml}}", "[]string"},
+				{"singular taskfile key", "vm: {dev: {taskfile: tasks.yaml}}", "field taskfile"},
+				{"invalid taskfile entry type", "vm: {dev: {taskfiles: [{file: tasks.yaml}]}}", "string"},
 				{"multiple documents", "vm: {first: {}}\n---\nvm: {second: {}}", "one YAML document"},
 				{"invalid VM name after valid entry", "vm: {first: {}, z.invalid: {}}", "invalid VM name"},
 			} {

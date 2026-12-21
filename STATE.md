@@ -3,27 +3,25 @@
 ## Current focus
 
 FBX is an experimental early alpha. VM YAML entries accept an optional
-`taskfile` alongside `image`. Absolute paths are used directly; relative paths
-resolve from the supplied stack file's directory. The field is CLI-only and
-excluded from manager JSON and saved VM definitions.
+`taskfiles` list alongside `image`. Each VM's files run sequentially from top to
+bottom exactly as listed, including duplicate paths. VMs still run in name order.
+Absolute paths are used directly; relative paths resolve from the stack file's
+directory. Omitted or empty lists skip provisioning. Blank path strings fail;
+a failed file stops that VM's remaining files while other VMs are attempted.
+Errors identify the VM and failing file or list entry.
 
-`fbx stack provision -f FILE` runs referenced taskfiles in VM-name order, skips
-VMs without a reference and collects errors while attempting remaining VMs.
-It uses the existing provisioning runner; execution requires running VMs and
-`--plan` previews offline. `stack start --provision` creates, starts, then
-provisions; creation or startup errors prevent provisioning. The default start
-flow ignores taskfiles. Both stack flows accept `-K`/`--ask-become-pass` and
-`--identity`; on start those options require `--provision`. Paths within a
-taskfile still resolve from that taskfile's directory. `vm provision` retains
-its explicit taskfile argument and behavior; provisioner implementations are
-unchanged. Repeated stack provisioning reruns the referenced tasks.
+Both `stack provision -f` and `stack start --provision -f` use this behavior.
+Creation/startup failure gating, provisioning options and client-only JSON
+exclusion are preserved. `vm provision` still takes one explicit taskfile;
+provisioner implementations are unchanged. Configuration and command tests now
+compare VM settings with slice-aware equality. Documentation and examples use
+the list format without migration notes.
 
-Implementation: `pkg/config/config.go`, `cmd/infrastructure.go` and shared flags
-in `cmd/provision.go`; regression tests include `cmd/stack_provision_test.go`.
-The sandbox stack references its provisioning file, and its provisioning script
-uses the stack command. Documentation and examples describe current usage.
-Full local checks passed with Go 1.27.5. No live provisioning or host operations
-were run. Inline task definitions remain deferred under [FBX-012](BACKLOG.md#fbx-012).
+Full local checks passed with Go 1.27.5. The maintainer confirmed stack
+provisioning works before this ordered-list change. New multi-file ordering,
+duplicates and failure handling have unit/offline plan coverage; host verification
+of the list behavior remains pending. Inline tasks remain deferred under
+[FBX-012](BACKLOG.md#fbx-012).
 
 ## Implementation status
 
@@ -38,20 +36,21 @@ were run. Inline task definitions remain deferred under [FBX-012](BACKLOG.md#fbx
 
 | Evidence | Result |
 | --- | --- |
-| Stack taskfile references and provisioning | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 38.3% overall, 74.4% CLI, 100% configuration. Stack constructors and shared provisioning flags are 100%; stack provisioning orchestration is 92.9%. Tests cover absolute/relative taskfile paths from a different working directory, optional references, sorted VM selection, option forwarding, error collection, create/start/provision phase ordering and gating, disabled/default provisioning, invalid files/flags, client-only JSON fields, direct VM provisioning, nested script path resolution, shared taskfiles and offline example planning. Documentation link and Bash syntax checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; live provisioning was not run. |
+| Ordered stack taskfiles | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 38.4% overall, 74.7% CLI, 100% configuration. Stack constructors are 100%; provisioning orchestration is 94.7%. Tests cover decoding/default preservation, listed file order across VMs, duplicate paths, absolute/relative paths, both provisioning flows, omitted/empty lists, blank strings, stopping a VM's later files after failure while attempting others, file-specific errors, legacy/scalar/invalid shapes, manager JSON exclusion, phase gating and offline multi-file/example plans. Documentation targets and diff checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; no live host operations were run. |
 | Provisioning tasks YAML key | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 37.3% overall, 72.8% CLI, 100% configuration. Command tests verify task ordering, all provisioner types, become flags, relative host paths, missing/empty/null lists, obsolete/singular keys, unknown fields, wrong types, multiple documents and invalid tasks. All three examples plan offline without a manager or SSH. Documentation link targets and diff checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; live provisioning was not run. |
 | Stack start/stop and lifecycle regressions | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 35.5% overall, 64.4% CLI; stack constructors, shared startup/shutdown helpers and VM-name loading/validation are 100%. Tests cover both file flags, creation before startup, creation failures preventing startup, network/image-only startup, collected startup errors, stop selection and resource retention, missing/stopped/deleted VMs, manager failures, ignored creation settings on stop, invalid files/flags, help/completion and existing VM operations. Changed documentation links and sandbox Bash syntax passed. The manager Unix-socket test skips because the sandbox denies socket setup; no live host operations were run. |
 | Public-preview code review | Formatting, build, tests, coverage and vet passed with Go 1.27.5. Overall statement coverage was 26.4%; configuration and digest were 100%, disk 94.3%, manager 7.3% and release 24.6%. See [FBX-010](BACKLOG.md#fbx-010) for test gaps. |
 | Go 1.27 upgrade | The official Go download metadata confirmed 1.27.5 as the latest stable Go 1.27 release. Formatting, build, full tests, coverage and vet passed with that exact toolchain after updating `go.mod`. The manager Unix-socket test skipped because the sandbox denied socket setup; manager coverage was 4.8% with that test skipped. Documentation paths, backlog anchors and Bash syntax passed. |
-| Vulnerability check | Rechecked after stack taskfile provisioning with Go 1.27.5: no affected symbols or imported packages, with 17 module advisories without affected calls. |
+| Vulnerability check | Rechecked after ordered stack taskfiles with Go 1.27.5: no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Credential and publication privacy review | Refreshed review covered 150 distinct reachable file versions and commit messages. No private keys, recognizable provider tokens or credential-bearing URLs were detected. All bcrypt matches refer to the same deliberate example hash. Current work notes contain no credentials or confidential host details. Older example revisions retain account-specific home paths in Git history; current examples use relative paths or placeholders. Generated sandbox key paths are ignored. Hosted Actions logs and artifacts were not reviewed. |
 | Tag workflow and release builds | The workflow reads Go 1.27.5 from `go.mod`. Local Linux amd64 and arm64 cross-builds passed ELF target, Go 1.27.5 compiler and CGO-disabled metadata checks; the amd64 binary ran successfully. Earlier archive checks covered executable modes, tag metadata, license contents and checksums. Hosted tag artifacts using the updated toolchain remain unverified. |
+| Maintainer-reported stack provisioning | The maintainer confirmed stack provisioning works as expected before the ordered taskfiles-list change. Multi-file ordering and failure behavior still need host evidence. |
 | Maintainer-reported file creation check | The maintainer confirmed the former apply operation works and reviewed the implementation before its move to stack create. File deletion and the separated startup flow remain pending host checks. |
 | Maintainer-reported host checks | Both VMs booted, accepted SSH logins, reached an internet hostname and communicated by ping. Provisioning from a separate taskfile worked. The maintainer confirmed disk and IP persistence across a node reboot and closed FBX-001. Cleanup remains unverified. |
 
 ## Known limitations and next steps
 
-- Remaining host checks: verify `stack provision -f` and `stack start --provision -f` with relative and absolute taskfiles, guest sudo prompts, repeated execution and failures across VMs. Verify plain `stack start -f` with missing and existing resources, including retrying partial creation and preserving existing disks. Verify `stack stop -f` and `vm stop -f` stop only listed running VMs and preserve definitions, disks and IPs. File-selected VM startup and `stack delete -f` also need host evidence, including protection of unlisted VMs and referenced networks. The sandbox YAML requires a public key in each new VM definition before creation/startup.
+- Remaining host checks: verify ordered multi-file execution, per-file guest sudo prompts, duplicates and failure handling with `stack provision -f` and `stack start --provision -f`. The prior stack provisioning flow is maintainer-confirmed. Verify plain `stack start -f` with missing and existing resources, including retrying partial creation and preserving existing disks. Verify `stack stop -f` and `vm stop -f` stop only listed running VMs and preserve definitions, disks and IPs. File-selected VM startup and `stack delete -f` also need host evidence, including protection of unlisted VMs and referenced networks. The sandbox YAML requires a public key in each new VM definition before creation/startup.
 - Recovery, boot diagnostics, SSH host authentication and request serialization remain tracked in [FBX-002](BACKLOG.md#fbx-002), [FBX-003](BACKLOG.md#fbx-003), [FBX-004](BACKLOG.md#fbx-004) and [FBX-005](BACKLOG.md#fbx-005). Other ideas remain in the backlog.
 - Inline task definitions remain deferred under [FBX-012](BACKLOG.md#fbx-012); per-VM references to separate taskfiles are implemented. Do not add inline tasks without authorization. Cleanup verification remains separate outstanding host evidence.
 - Complete FBX-013 by verifying the hosted `v0.1.0` tag workflow and both architecture archives before distributing binaries. Further implementation remains subject to the user's requested scope.

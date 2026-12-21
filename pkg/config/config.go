@@ -33,16 +33,16 @@ type Image struct {
 	Digest string `yaml:"digest"`
 }
 type VM struct {
-	Image    string `yaml:"image"`
-	TaskFile string `yaml:"taskfile" json:"-"`
-	Network  string `yaml:"network"`
-	IP       string `yaml:"ip"`
-	CPU      int    `yaml:"cpu"`
-	Mem      int    `yaml:"mem"`
-	Disk     int64  `yaml:"disk"`
-	User     string `yaml:"user"`
-	Password string `yaml:"password" json:"-"`
-	SSHKey   string `yaml:"ssh_pubkey"`
+	Image     string   `yaml:"image"`
+	TaskFiles []string `yaml:"taskfiles" json:"-"`
+	Network   string   `yaml:"network"`
+	IP        string   `yaml:"ip"`
+	CPU       int      `yaml:"cpu"`
+	Mem       int      `yaml:"mem"`
+	Disk      int64    `yaml:"disk"`
+	User      string   `yaml:"user"`
+	Password  string   `yaml:"password" json:"-"`
+	SSHKey    string   `yaml:"ssh_pubkey"`
 }
 
 func (v *VM) Defaults() {

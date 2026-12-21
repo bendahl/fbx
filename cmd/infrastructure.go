@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"fbx/pkg/config"
 	"fbx/pkg/images"
@@ -76,10 +77,10 @@ func newStackFileCommand(action string, ops operations) *cobra.Command {
 	switch action {
 	case "start":
 		short = "Create infrastructure from a YAML file and start its VMs"
-		long = "Create all named networks, images and VMs in a YAML file, then start the listed VMs in alphabetical order using their saved settings. Creation stops at the first failure without starting any VMs. After creation succeeds, startup attempts every listed VM and returns all failures. With --provision, run each VM's referenced taskfile after all VMs start successfully."
+		long = "Create all named networks, images and VMs in a YAML file, then start the listed VMs in alphabetical order using their saved settings. Creation stops at the first failure without starting any VMs. After creation succeeds, startup attempts every listed VM and returns all failures. With --provision, run each VM's taskfiles in their listed order after all VMs start successfully."
 	case "provision":
 		short = "Provision VMs using taskfiles referenced in a YAML stack"
-		long = "Run the taskfile referenced by each VM in a YAML stack, in alphabetical VM-name order. Relative taskfile paths resolve from the stack file directory. VMs without a taskfile are skipped. Existing VMs must be running; resources are not created or started. Failures are collected while remaining VMs are attempted."
+		long = "Run each VM's taskfiles in their listed order, in alphabetical VM-name order. Relative taskfile paths resolve from the stack file directory. VMs with no taskfiles are skipped. A failed taskfile stops that VM's remaining files; other VMs are still attempted and failures are collected. Existing VMs must be running; resources are not created or started."
 	case "stop":
 		short = "Stop VMs listed in a YAML file without deleting resources"
 		long = "Stop running VMs named in a YAML file in alphabetical order. Missing and already stopped VMs are skipped; other stop failures are collected while remaining VMs are attempted. Creation settings are ignored. VM definitions, disks, IP reservations, images and networks are retained."
@@ -153,16 +154,23 @@ func (ops operations) provisionFile(cmd *cobra.Command, file string, cfg config.
 	}
 	var result error
 	for _, name := range slices.Sorted(maps.Keys(cfg.VM)) {
-		taskfile := cfg.VM[name].TaskFile
-		if taskfile == "" {
+		taskfiles := cfg.VM[name].TaskFiles
+		if len(taskfiles) == 0 {
 			continue
 		}
-		if !filepath.IsAbs(taskfile) {
-			taskfile = filepath.Join(filepath.Dir(abs), taskfile)
-		}
 		fmt.Fprintf(cmd.OutOrStdout(), "vm/%s provisioning\n", name)
-		if err := ops.provisionVM(cmd, []string{name, taskfile}, options.ask, options.plan, options.identity); err != nil {
-			result = errors.Join(result, fmt.Errorf("provision %s: %w", name, err))
+		for i, taskfile := range taskfiles {
+			if strings.TrimSpace(taskfile) == "" {
+				result = errors.Join(result, fmt.Errorf("provision %s: taskfiles entry %d must name a YAML file", name, i+1))
+				break
+			}
+			if !filepath.IsAbs(taskfile) {
+				taskfile = filepath.Join(filepath.Dir(abs), taskfile)
+			}
+			if err := ops.provisionVM(cmd, []string{name, taskfile}, options.ask, options.plan, options.identity); err != nil {
+				result = errors.Join(result, fmt.Errorf("provision %s: taskfile %q: %w", name, taskfile, err))
+				break
+			}
 		}
 	}
 	return result

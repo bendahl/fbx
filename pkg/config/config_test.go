@@ -97,6 +97,11 @@ func TestVMDefaults(t *testing.T) {
 			want:  config.VM{CPU: 4, Mem: 512, Network: "default", User: "guest"},
 		},
 		{
+			name:  "ordered taskfiles",
+			input: config.VM{TaskFiles: []string{"z.yaml", "a.yaml", "z.yaml"}},
+			want:  config.VM{CPU: 2, Mem: 512, Network: "default", User: "sandbox", TaskFiles: []string{"z.yaml", "a.yaml", "z.yaml"}},
+		},
+		{
 			name:  "explicit values and unrelated fields",
 			input: config.VM{Image: "image:1", Network: "dev", IP: "192.0.2.2", CPU: 4, Mem: 1024, Disk: 8, User: "guest", Password: "password-placeholder", SSHKey: "public-key-placeholder"},
 			want:  config.VM{Image: "image:1", Network: "dev", IP: "192.0.2.2", CPU: 4, Mem: 1024, Disk: 8, User: "guest", Password: "password-placeholder", SSHKey: "public-key-placeholder"},
@@ -105,11 +110,11 @@ func TestVMDefaults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := tc.input
 			got.Defaults()
-			if got != tc.want {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Error("Defaults did not produce the expected VM fields")
 			}
 			got.Defaults()
-			if got != tc.want {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Error("applying Defaults again changed the VM")
 			}
 		})
@@ -130,7 +135,7 @@ func TestVMDefaultsPreservesInvalidResources(t *testing.T) {
 			tc.change(&v)
 			before := v
 			v.Defaults()
-			if v != before {
+			if !reflect.DeepEqual(v, before) {
 				t.Error("Defaults replaced an explicit invalid resource value")
 			}
 			checkVMValidation(t, v, "resources")
@@ -264,7 +269,7 @@ func TestVMValidatePassword(t *testing.T) {
 func TestVMJSONExcludesClientSettings(t *testing.T) {
 	v := validVM()
 	v.Password = "password-placeholder"
-	v.TaskFile = "/example/tasks.yaml"
+	v.TaskFiles = []string{"/example/tasks.yaml", "/example/next.yaml"}
 	data, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
@@ -274,15 +279,17 @@ func TestVMJSONExcludesClientSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name := range fields {
-		if strings.EqualFold(name, "password") || strings.EqualFold(name, "taskfile") {
+		if strings.EqualFold(name, "password") || strings.EqualFold(name, "taskfiles") {
 			t.Error("JSON contains a client-only field")
 		}
 	}
 	if strings.Contains(string(data), v.Password) {
 		t.Error("JSON contains the password value")
 	}
-	if strings.Contains(string(data), v.TaskFile) {
-		t.Error("JSON contains the taskfile path")
+	for _, file := range v.TaskFiles {
+		if strings.Contains(string(data), file) {
+			t.Error("JSON contains a taskfile path")
+		}
 	}
 	if fields["Image"] != v.Image || fields["CPU"] != float64(v.CPU) {
 		t.Error("JSON lost ordinary VM fields")
@@ -300,7 +307,9 @@ image:
 vm:
   demo:
     image: image:1
-    taskfile: ../tasks/setup.yaml
+    taskfiles:
+      - ../tasks/z-setup.yaml
+      - /example/a-next.yaml
     network: dev
     ip: 192.0.2.2
     cpu: 4
@@ -320,7 +329,7 @@ vm:
 			URL: "https://example.invalid/image.raw", Digest: "digest-placeholder",
 		}},
 		VM: map[string]config.VM{"demo": {
-			Image: "image:1", TaskFile: "../tasks/setup.yaml", Network: "dev", IP: "192.0.2.2", CPU: 4, Mem: 1024,
+			Image: "image:1", TaskFiles: []string{"../tasks/z-setup.yaml", "/example/a-next.yaml"}, Network: "dev", IP: "192.0.2.2", CPU: 4, Mem: 1024,
 			Disk: 8, User: "guest", Password: "password-placeholder", SSHKey: "public-key-placeholder",
 		}},
 	}
@@ -347,7 +356,7 @@ func TestLoadDoesNotDefaultOrValidate(t *testing.T) {
 	if err := config.Load(path, &got); err != nil {
 		t.Fatal(err)
 	}
-	if want := (config.VM{Image: "untagged"}); got.VM["demo"] != want {
+	if want := (config.VM{Image: "untagged"}); !reflect.DeepEqual(got.VM["demo"], want) {
 		t.Error("Load changed fields beyond YAML decoding")
 	}
 }
@@ -404,7 +413,7 @@ func checkVMValidation(t *testing.T, v config.VM, errorHint string) {
 	t.Helper()
 	before := v
 	err := v.Validate()
-	if v != before {
+	if !reflect.DeepEqual(v, before) {
 		t.Error("Validate changed the VM")
 	}
 	if errorHint == "" {

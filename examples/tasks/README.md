@@ -8,8 +8,9 @@ the tasks locally with `--plan`.
 fbx vm provision dev-one examples/tasks/tasks.example.yaml --plan
 ```
 
-A VM in a stack can reference this file with its `taskfile` key. That path is
-absolute or relative to the stack file's directory. Use
+A VM in a stack can reference this file in its `taskfiles` list. Paths may be
+absolute or relative to the stack file's directory. Each VM executes its files
+sequentially from top to bottom in the listed order. Use
 `fbx stack provision -f FILE --plan` to preview the stack's referenced taskfiles,
 or add `--provision` to `fbx stack start -f FILE` to run them after creation and
 startup succeed.

@@ -11,7 +11,8 @@ image:
 vm:
   dev-one:
     image: debian:13
-    taskfile: provisioner.yaml
+    taskfiles:
+      - provisioner.yaml
     network: dev
     ip: 172.30.240.2
     cpu: 4

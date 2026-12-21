@@ -76,8 +76,8 @@ test work is authorized. See `pkg/manager`, `pkg/images`,
 
 **Inline provisioning in VM configuration** · Deferred
 
-VM YAML entries can reference a separate taskfile with `taskfile`. These files
-run through `stack provision`, `stack start --provision` or the explicit
+VM YAML entries can reference ordered taskfiles with a `taskfiles` list. These
+files run through `stack provision`, `stack start --provision` or the explicit
 `fbx vm provision <name> <taskfile>` command. Inline provisioning steps remain
 unsupported and deferred. Consider allowing inline steps using the existing
 `tasks` list format while retaining separate taskfiles. Inline execution timing,

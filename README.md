@@ -234,21 +234,25 @@ Use the same regular account and login home consistently.
 ## Provision
 
 Keep tasks in separate YAML taskfiles. Run
-`fbx vm provision <name> <taskfile>` against a running VM, or reference a taskfile
+`fbx vm provision <name> <taskfile>` against a running VM, or reference taskfiles
 in each VM's stack configuration, alongside its image and other settings:
 
 ```yaml
 vm:
   dev-one:
     image: debian:13
-    taskfile: tasks/setup.yaml
+    taskfiles:
+      - tasks/setup.yaml
+      - tasks/apps.yaml
 ```
 
-`taskfile` accepts an absolute path or a path relative to the stack file's
-directory. It is optional; VMs without it are skipped during stack provisioning.
-The path is read from the supplied stack file on each invocation and is not saved
-in the manager's VM definition. Inline task definitions in VM configuration are
-unsupported.
+`taskfiles` is an optional list of paths. Each path may be absolute or relative
+to the stack file's directory. For each VM, files run sequentially from top to
+bottom in the order listed; they are not sorted or deduplicated. VMs with an
+omitted or empty list are skipped during stack provisioning. Blank path strings
+are rejected. References are read from the supplied stack file on each invocation
+and are not saved in the manager's VM definition. Inline task definitions in VM
+configuration are unsupported.
 
 Run referenced taskfiles for existing running VMs, preview them locally, or
 create, start and provision a stack in one command:
@@ -261,10 +265,11 @@ fbx stack start -f examples/dev-sandbox/dev-vm.yaml --provision --ask-become-pas
 
 `stack provision` does not create or start resources. It validates VM names,
 ignores creation settings and processes VMs in alphabetical order. Each taskfile
-stops on its first failed task; failures are collected while the remaining VMs
-are attempted. Missing/stopped VMs and unreadable or invalid taskfiles are
-reported as errors. Completed work is retained, and subsequent invocations run
-the referenced tasks again. Stack provisioning never uses unlisted VMs.
+stops on its first failed task. A failed taskfile stops that VM's remaining files;
+failures are collected while the remaining VMs are attempted. Missing/stopped
+VMs and unreadable or invalid taskfiles are reported as errors. Completed work
+is retained, and subsequent invocations run the referenced tasks again. Stack
+provisioning never uses unlisted VMs.
 
 `stack start --provision` finishes creation, then starts all listed VMs, then
 runs the same stack provisioning phase. It runs taskfiles for already running
@@ -303,7 +308,8 @@ fbx vm provision dev-one examples/tasks/tasks.example.yaml --ask-become-pass
 Relative host paths resolve from the task file directory.
 For Bash and script tasks, set `become: true` to run with elevated privileges. The default is `false`.
 Elevated steps use guest sudo, and `--ask-become-pass` (or `-K`) prompts once.
-For stack provisioning it prompts separately for each VM that needs sudo.
+For stack provisioning each taskfile invocation prompts separately if its tasks
+need sudo.
 `stack provision` and `stack start --provision` also accept `--identity` to select
 an SSH private key. On `stack start`, provisioning options require `--provision`;
 use `stack provision --plan` to preview taskfiles without creating resources.

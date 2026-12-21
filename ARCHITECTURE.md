@@ -181,18 +181,20 @@ then streams task output and stops on the first failure. Relative host paths
 resolve from the taskfile directory. Transfers run as the SSH user and skip
 symlinks.
 
-VM YAML entries may reference a separate taskfile using `taskfile`, alongside
-`image`. Absolute paths are used directly; relative paths resolve from the
-supplied stack file's directory. The field is CLI-only (`json:"-"`), so the
-manager protocol and saved VM definitions do not contain the path.
+VM YAML entries may reference separate taskfiles using a `taskfiles` list,
+alongside `image`. Absolute paths are used directly; relative paths resolve from
+the supplied stack file's directory. Files run sequentially in their listed order,
+including repeated paths. The field is CLI-only (`json:"-"`), so the manager
+protocol and saved VM definitions do not contain these paths.
 
 `fbx stack provision -f FILE` validates the VM names and runs referenced
 taskfiles in VM-name order through the existing VM provisioning runner. VMs
-without a taskfile are skipped. Creation settings are ignored; referenced VMs
-must already be running. Errors are accumulated while remaining VMs are attempted,
-and successful work is retained. Each taskfile retains its stop-on-first-error
-behavior. References come from the supplied file on every run, including for
-existing VMs; no provisioning history is stored.
+with omitted or empty taskfile lists are skipped. Creation settings are ignored;
+referenced VMs must already be running. Each taskfile retains its
+stop-on-first-error behavior. A failed taskfile or blank path string stops that
+VM's remaining files. Errors are accumulated while remaining VMs are attempted,
+and successful work is retained. References come from the supplied file on every
+run, including for existing VMs; no provisioning history is stored.
 
 `stack start --provision` uses the same runner after its creation and startup
 phases succeed. Both stack flows accept the existing sudo-password prompt and

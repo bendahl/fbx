@@ -21,7 +21,7 @@ type operationLog struct {
 	fail          map[string]error
 	vms           []manager.Instance
 	specs         map[string]config.VM
-	taskfiles     map[string]string
+	taskfiles     map[string][]string
 	provisionOpts map[string]provisionOptions
 }
 
@@ -67,10 +67,10 @@ func (l *operationLog) operations() operations {
 		},
 		provisionVM: func(_ *cobra.Command, args []string, ask, plan bool, identity string) error {
 			if l.taskfiles == nil {
-				l.taskfiles = make(map[string]string)
+				l.taskfiles = make(map[string][]string)
 				l.provisionOpts = make(map[string]provisionOptions)
 			}
-			l.taskfiles[args[0]] = args[1]
+			l.taskfiles[args[0]] = append(l.taskfiles[args[0]], args[1])
 			l.provisionOpts[args[0]] = provisionOptions{ask: ask, plan: plan, identity: identity}
 			return l.record("vm-provision/" + args[0])
 		},
@@ -237,7 +237,7 @@ func TestCreateFlagsAndSeparateStart(t *testing.T) {
 	log := new(operationLog)
 	output, err := runWithOperations(log.operations(), "vm", "create", "dev", "--image", "base:1", "--network", "dev", "--ip", "192.0.2.2", "--cpu", "4", "--mem", "1024", "--disk", "8", "--user", "guest", "--ssh-pubkey", "public-key-placeholder")
 	want := config.VM{Image: "base:1", Network: "dev", IP: "192.0.2.2", CPU: 4, Mem: 1024, Disk: 8, User: "guest", SSHKey: "public-key-placeholder"}
-	if err != nil || log.specs["dev"] != want || !reflect.DeepEqual(log.events, []string{"vm-create/dev"}) || !strings.Contains(output, "dev\tinstance\t192.0.2.2") {
+	if err != nil || !reflect.DeepEqual(log.specs["dev"], want) || !reflect.DeepEqual(log.events, []string{"vm-create/dev"}) || !strings.Contains(output, "dev\tinstance\t192.0.2.2") {
 		t.Fatalf("create did not pass settings or started a VM: %v", err)
 	}
 	log.events = nil
