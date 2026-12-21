@@ -2,24 +2,18 @@
 
 ## Current focus
 
-FBX is an experimental early alpha. `fbx stack start -f FILE` runs stack
-creation first, then starts all listed VMs alphabetically using saved settings.
-Missing resources and VM staging are prepared through the existing creation
-flow. A creation failure prevents startup and retains completed work; startup
-attempts every VM and combines failures. No provisioning runs.
+FBX is an experimental early alpha. Provisioning YAML uses a top-level `tasks`
+list. `cmd/provision.go` decodes that list as existing `config.ProvisionerStep`
+values and reports empty lists as "no tasks configured". Strict YAML decoding
+rejects the obsolete `provisioner` key and singular `task` key. Provisioner
+implementations, interfaces, per-task options and execution behavior are unchanged.
 
-`fbx stack stop -f FILE` shares file-selected VM stopping: it stops only listed
-running VMs, skips missing/stopped instances and tolerates deletion after listing.
-Other failures are combined. Definitions, disks, IP reservations, images and
-networks are preserved. Stop requires at least one valid VM name; start accepts
-network/image-only stacks. Both commands require `--file` (`-f`).
-
-`cmd/infrastructure.go` wires the commands; `cmd/vm.go` shares startup/shutdown
-helpers and `cmd/vm_selection.go` validates names from decoded YAML. Existing VM
-command behavior is preserved. Tests, help/completion, documentation and the
-sandbox script are updated. During v0.x the README documents the current API
-without migration notes. Full local checks passed with Go 1.27.5. No live
-manager, KVM or systemd operations were run; host verification remains pending.
+All three example taskfiles, the configuration test, README, example guides and
+architecture documentation use `tasks`. Command tests cover ordered plans with
+all four provisioners, become flags, relative paths, schema errors and all example
+taskfiles. During v0.x the README documents the current API without migration
+notes. Full local checks passed with Go 1.27.5. No live provisioning or host
+operations were run; earlier stack lifecycle host verification remains pending.
 
 ## Implementation status
 
@@ -34,10 +28,11 @@ manager, KVM or systemd operations were run; host verification remains pending.
 
 | Evidence | Result |
 | --- | --- |
+| Provisioning tasks YAML key | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 37.3% overall, 72.8% CLI, 100% configuration. Command tests verify task ordering, all provisioner types, become flags, relative host paths, missing/empty/null lists, obsolete/singular keys, unknown fields, wrong types, multiple documents and invalid tasks. All three examples plan offline without a manager or SSH. Documentation link targets and diff checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; live provisioning was not run. |
 | Stack start/stop and lifecycle regressions | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 35.5% overall, 64.4% CLI; stack constructors, shared startup/shutdown helpers and VM-name loading/validation are 100%. Tests cover both file flags, creation before startup, creation failures preventing startup, network/image-only startup, collected startup errors, stop selection and resource retention, missing/stopped/deleted VMs, manager failures, ignored creation settings on stop, invalid files/flags, help/completion and existing VM operations. Changed documentation links and sandbox Bash syntax passed. The manager Unix-socket test skips because the sandbox denies socket setup; no live host operations were run. |
 | Public-preview code review | Formatting, build, tests, coverage and vet passed with Go 1.27.5. Overall statement coverage was 26.4%; configuration and digest were 100%, disk 94.3%, manager 7.3% and release 24.6%. See [FBX-010](BACKLOG.md#fbx-010) for test gaps. |
 | Go 1.27 upgrade | The official Go download metadata confirmed 1.27.5 as the latest stable Go 1.27 release. Formatting, build, full tests, coverage and vet passed with that exact toolchain after updating `go.mod`. The manager Unix-socket test skipped because the sandbox denied socket setup; manager coverage was 4.8% with that test skipped. Documentation paths, backlog anchors and Bash syntax passed. |
-| Vulnerability check | Rechecked after stack start/stop with Go 1.27.5: no affected symbols or imported packages, with 17 module advisories without affected calls. |
+| Vulnerability check | Rechecked after the provisioning YAML key change with Go 1.27.5: no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Credential and publication privacy review | Refreshed review covered 150 distinct reachable file versions and commit messages. No private keys, recognizable provider tokens or credential-bearing URLs were detected. All bcrypt matches refer to the same deliberate example hash. Current work notes contain no credentials or confidential host details. Older example revisions retain account-specific home paths in Git history; current examples use relative paths or placeholders. Generated sandbox key paths are ignored. Hosted Actions logs and artifacts were not reviewed. |
 | Tag workflow and release builds | The workflow reads Go 1.27.5 from `go.mod`. Local Linux amd64 and arm64 cross-builds passed ELF target, Go 1.27.5 compiler and CGO-disabled metadata checks; the amd64 binary ran successfully. Earlier archive checks covered executable modes, tag metadata, license contents and checksums. Hosted tag artifacts using the updated toolchain remain unverified. |
 | Maintainer-reported file creation check | The maintainer confirmed the former apply operation works and reviewed the implementation before its move to stack create. File deletion and the separated startup flow remain pending host checks. |

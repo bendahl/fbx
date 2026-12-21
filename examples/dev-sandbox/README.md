@@ -20,7 +20,8 @@ relative paths resolve correctly.
    FBX displays the generated password once when it creates the disk.
 4. Run `./02_provision.sh` and enter the guest sudo password when prompted.
    The [provisioning tasks](provisioner.yaml) run [vm-setup.sh](vm-setup.sh)
-   to install development tools.
+   to install development tools. Provisioning files define an ordered top-level
+   `tasks` list, with one provisioner per task.
 
 Set `user` in the YAML file before creating the VM to choose a different
 guest account. Guest file transfers use paths relative to that account's

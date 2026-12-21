@@ -1,4 +1,4 @@
-provisioner:
+tasks:
   - name: Set up the development VM
     become: true
     script:

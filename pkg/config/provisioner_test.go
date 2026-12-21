@@ -246,7 +246,7 @@ func TestProvisionerStepNewForwardsTransferOptions(t *testing.T) {
 }
 
 func TestProvisionerStepYAMLFields(t *testing.T) {
-	path := writeYAML(t, `provisioner:
+	path := writeYAML(t, `tasks:
   - name: bash
     become: true
     bash:
@@ -267,7 +267,7 @@ func TestProvisionerStepYAMLFields(t *testing.T) {
       to: host-output
 `)
 	var got struct {
-		Provisioner []config.ProvisionerStep `yaml:"provisioner"`
+		Tasks []config.ProvisionerStep `yaml:"tasks"`
 	}
 	if err := config.Load(path, &got); err != nil {
 		t.Fatal(err)
@@ -280,8 +280,8 @@ func TestProvisionerStepYAMLFields(t *testing.T) {
 	want[1].Script.TargetDir = "/opt/staging"
 	cleanup := false
 	want[1].Script.Cleanup = &cleanup
-	if !reflect.DeepEqual(got.Provisioner, want) {
-		t.Errorf("decoded steps = %+v, want %+v", got.Provisioner, want)
+	if !reflect.DeepEqual(got.Tasks, want) {
+		t.Errorf("decoded steps = %+v, want %+v", got.Tasks, want)
 	}
 }
 

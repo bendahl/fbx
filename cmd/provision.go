@@ -39,13 +39,13 @@ func provisionVM(cmd *cobra.Command, args []string, ask, plan bool, identity str
 	ctx := cmd.Context()
 	file := args[1]
 	var cfg struct {
-		Provisioner []config.ProvisionerStep `yaml:"provisioner"`
+		Tasks []config.ProvisionerStep `yaml:"tasks"`
 	}
 	if err := config.Load(file, &cfg); err != nil {
 		return err
 	}
-	if len(cfg.Provisioner) == 0 {
-		return errors.New("no provisioner steps configured")
+	if len(cfg.Tasks) == 0 {
+		return errors.New("no tasks configured")
 	}
 	var opts provisioner.Options
 	if !plan {
@@ -57,7 +57,7 @@ func provisionVM(cmd *cobra.Command, args []string, ask, plan bool, identity str
 			return errors.New("VM is stopped")
 		}
 		opts.Remote = sshclient.Client{User: res.VM.Spec.User, IP: res.VM.IP, Identity: identity}
-		for _, step := range cfg.Provisioner {
+		for _, step := range cfg.Tasks {
 			if ask && step.Become {
 				opts.Password, err = readPassword()
 				if err != nil {
@@ -80,7 +80,7 @@ func provisionVM(cmd *cobra.Command, args []string, ask, plan bool, identity str
 		return p
 	}
 	var tasks []provisioner.Provisioner
-	for _, step := range cfg.Provisioner {
+	for _, step := range cfg.Tasks {
 		if step.Script != nil {
 			for i, p := range step.Script.Scripts {
 				step.Script.Scripts[i] = resolve(p)
@@ -113,7 +113,7 @@ func provisionVM(cmd *cobra.Command, args []string, ask, plan bool, identity str
 		}
 	}
 	for i, task := range tasks {
-		step := cfg.Provisioner[i]
+		step := cfg.Tasks[i]
 		fmt.Fprintf(cmd.OutOrStdout(), "> %q (become=%t)\n", step.Name, step.Become)
 		if plan {
 			err = task.Plan(ctx, cmd.OutOrStdout())

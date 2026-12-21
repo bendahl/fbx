@@ -79,9 +79,10 @@ test work is authorized. See `pkg/manager`, `pkg/images`,
 Provisioning currently requires a separate YAML taskfile and an explicit
 `fbx vm provision <name> <taskfile>` invocation; VM configuration cannot
 contain provisioning steps. Consider allowing per-VM inline steps using the
-existing task format while retaining separate taskfiles. Execution timing,
-rerun behavior and the command interface remain design questions. See
-`pkg/config/config.go`, `pkg/config/provisioner.go` and `cmd/provision.go`.
+existing top-level `tasks` list format while retaining separate taskfiles.
+Execution timing, rerun behavior and the command interface remain design
+questions. See `pkg/config/config.go`, `pkg/config/provisioner.go` and
+`cmd/provision.go`.
 The maintainer requested backlog tracking only; do not implement yet.
 
 ### FBX-011

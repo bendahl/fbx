@@ -171,11 +171,13 @@ uses names only and does not require the creation settings to remain valid.
 
 ### 6.3 Provisioning
 
-`fbx vm provision <name> <taskfile>` is a separate command. `--plan` renders
-tasks locally. Provisioning execution looks up a running VM, waits up to 30
-seconds for SSH, then streams task output and stops on the first failure. Named steps select
-one of `bash`, `script`, `cp` or `download`. Relative host paths resolve from
-the taskfile directory. Transfers run as the SSH user and skip symlinks.
+`fbx vm provision <name> <taskfile>` is a separate command. A taskfile contains
+an ordered top-level `tasks` list. Each named task selects one provisioner:
+`bash`, `script`, `cp` or `download`. `--plan` renders tasks locally.
+Provisioning execution looks up a running VM, waits up to 30 seconds for SSH,
+then streams task output and stops on the first failure. Relative host paths
+resolve from the taskfile directory. Transfers run as the SSH user and skip
+symlinks.
 
 ### 6.4 Lifecycle
 

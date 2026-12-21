@@ -1,4 +1,4 @@
-provisioner:
+tasks:
   - name: Confirm the guest is reachable
     bash:
       commands:

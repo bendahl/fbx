@@ -1,4 +1,4 @@
-provisioner:
+tasks:
   - name: Copy .gitconfig
     cp:
       from: .gitconfig

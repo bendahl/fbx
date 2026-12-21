@@ -238,7 +238,16 @@ Inline provisioning in the VM configuration is unsupported, and
 `fbx vm create`, `fbx stack create`, `fbx stack start` and `fbx vm start` never
 run provisioning tasks automatically.
 
-A YAML task file defines an ordered list of named provisioning steps. Each step uses one provisioner.
+A YAML task file contains a top-level `tasks` list of named tasks. Each task
+uses one provisioner:
+
+```yaml
+tasks:
+  - name: Show the guest hostname
+    bash:
+      commands:
+        - hostname
+```
 
 - `bash` runs Bash commands on the guest.
 - `script` uploads and runs shell scripts on the guest.

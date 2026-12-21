@@ -1,7 +1,8 @@
 # Provisioning tasks
 
 Run these commands from the repository root. The [example task file](tasks.example.yaml)
-uses all four provisioners. Preview the tasks locally with `--plan`.
+defines an ordered top-level `tasks` list using all four provisioners. Preview
+the tasks locally with `--plan`.
 
 ```bash
 fbx vm provision dev-one examples/tasks/tasks.example.yaml --plan
