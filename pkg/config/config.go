@@ -34,6 +34,7 @@ type Image struct {
 }
 type VM struct {
 	Image    string `yaml:"image"`
+	TaskFile string `yaml:"taskfile" json:"-"`
 	Network  string `yaml:"network"`
 	IP       string `yaml:"ip"`
 	CPU      int    `yaml:"cpu"`

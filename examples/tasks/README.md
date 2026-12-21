@@ -8,6 +8,12 @@ the tasks locally with `--plan`.
 fbx vm provision dev-one examples/tasks/tasks.example.yaml --plan
 ```
 
+A VM in a stack can reference this file with its `taskfile` key. That path is
+absolute or relative to the stack file's directory. Use
+`fbx stack provision -f FILE --plan` to preview the stack's referenced taskfiles,
+or add `--provision` to `fbx stack start -f FILE` to run them after creation and
+startup succeed.
+
 Before applying the tasks, replace the example host path for the Vim configuration
 with the path to a regular file on your machine. Check that the guest has a
 `.bashrc` file. The tasks run in order and stop at the first failure.

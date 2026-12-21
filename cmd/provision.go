@@ -18,19 +18,32 @@ import (
 	"github.com/spf13/cobra"
 )
 
+type provisionOptions struct {
+	ask      bool
+	plan     bool
+	identity string
+}
+
+func (o *provisionOptions) addFlags(cmd *cobra.Command, allowPlan bool) {
+	fs := cmd.Flags()
+	fs.BoolVarP(&o.ask, "ask-become-pass", "K", false, "prompt for the guest sudo password")
+	hiddenBoolAlias(cmd, "K", &o.ask)
+	fs.StringVar(&o.identity, "identity", "", "SSH private key")
+	if allowPlan {
+		fs.BoolVar(&o.plan, "plan", false, "print tasks without executing")
+	}
+}
+
 func newProvisionCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "provision <name> <taskfile>",
 		Short: "Apply or preview provisioning tasks",
 		Args:  cobra.ExactArgs(2),
 	}
-	fs := cmd.Flags()
-	ask := fs.BoolP("ask-become-pass", "K", false, "prompt for the guest sudo password")
-	hiddenBoolAlias(cmd, "K", ask)
-	identity := fs.String("identity", "", "SSH private key")
-	plan := fs.Bool("plan", false, "print tasks without executing")
+	var options provisionOptions
+	options.addFlags(cmd, true)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		return provisionVM(cmd, args, *ask, *plan, *identity)
+		return provisionVM(cmd, args, options.ask, options.plan, options.identity)
 	}
 	return cmd
 }

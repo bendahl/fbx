@@ -124,7 +124,9 @@ Creation failures prevent the startup phase and retain completed work. Startup
 attempts every listed VM and accumulates failures while retaining successful
 starts. Existing VM definitions and disks are preserved; the manager treats
 starting an already running VM as a no-op. Files containing only networks or
-images create those resources without starting VMs. No provisioning runs.
+images create those resources without starting VMs. `--provision` adds a final
+provisioning phase after all VMs start successfully; creation or startup errors
+prevent that phase. Without the flag, taskfile references are ignored.
 
 `fbx vm start` requires an existing registration and prepared assets. It does
 not reserve instances or stage missing disks. It accepts exactly one selector:
@@ -178,6 +180,26 @@ Provisioning execution looks up a running VM, waits up to 30 seconds for SSH,
 then streams task output and stops on the first failure. Relative host paths
 resolve from the taskfile directory. Transfers run as the SSH user and skip
 symlinks.
+
+VM YAML entries may reference a separate taskfile using `taskfile`, alongside
+`image`. Absolute paths are used directly; relative paths resolve from the
+supplied stack file's directory. The field is CLI-only (`json:"-"`), so the
+manager protocol and saved VM definitions do not contain the path.
+
+`fbx stack provision -f FILE` validates the VM names and runs referenced
+taskfiles in VM-name order through the existing VM provisioning runner. VMs
+without a taskfile are skipped. Creation settings are ignored; referenced VMs
+must already be running. Errors are accumulated while remaining VMs are attempted,
+and successful work is retained. Each taskfile retains its stop-on-first-error
+behavior. References come from the supplied file on every run, including for
+existing VMs; no provisioning history is stored.
+
+`stack start --provision` uses the same runner after its creation and startup
+phases succeed. Both stack flows accept the existing sudo-password prompt and
+SSH identity options. `stack provision --plan` renders taskfiles offline; start
+does not expose a plan flag. Relative script and transfer paths continue to
+resolve from the referenced taskfile's directory. Provisioning stays in the CLI;
+manager ownership checks and provisioner implementations are unchanged.
 
 ### 6.4 Lifecycle
 
@@ -267,10 +289,11 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   instances. No command accepts `--config` or
   loads a home configuration implicitly. Existing VMs use saved settings.
   `stack create` prepares resources; `stack start` prepares them and then starts
-  listed VMs. Neither provisions guests. `stack stop` stops listed running VMs
-  while retaining persistent resources; `stack delete` removes only resources
-  explicitly listed in the file. The file defines the stack; there is no separate
-  stack registry or ownership record.
+  listed VMs, optionally provisioning them with `--provision`. `stack provision`
+  runs referenced taskfiles on existing running VMs. `stack stop` stops listed
+  running VMs while retaining persistent resources; `stack delete` removes only
+  resources explicitly listed in the file. The file defines the stack; there is
+  no separate stack registry or ownership record.
 - **Disk tools.** Disk operations inject a private command runner per operation.
   The production runner in `pkg/disk/command.go` resolves utilities through
   `pkg/host`, fixes the locale to C, supports staging working directories and

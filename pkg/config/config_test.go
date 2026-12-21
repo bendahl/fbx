@@ -261,9 +261,10 @@ func TestVMValidatePassword(t *testing.T) {
 	}
 }
 
-func TestVMJSONExcludesPassword(t *testing.T) {
+func TestVMJSONExcludesClientSettings(t *testing.T) {
 	v := validVM()
 	v.Password = "password-placeholder"
+	v.TaskFile = "/example/tasks.yaml"
 	data, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
@@ -273,12 +274,15 @@ func TestVMJSONExcludesPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name := range fields {
-		if strings.EqualFold(name, "password") {
-			t.Error("JSON contains the password field")
+		if strings.EqualFold(name, "password") || strings.EqualFold(name, "taskfile") {
+			t.Error("JSON contains a client-only field")
 		}
 	}
 	if strings.Contains(string(data), v.Password) {
 		t.Error("JSON contains the password value")
+	}
+	if strings.Contains(string(data), v.TaskFile) {
+		t.Error("JSON contains the taskfile path")
 	}
 	if fields["Image"] != v.Image || fields["CPU"] != float64(v.CPU) {
 		t.Error("JSON lost ordinary VM fields")
@@ -296,6 +300,7 @@ image:
 vm:
   demo:
     image: image:1
+    taskfile: ../tasks/setup.yaml
     network: dev
     ip: 192.0.2.2
     cpu: 4
@@ -315,7 +320,7 @@ vm:
 			URL: "https://example.invalid/image.raw", Digest: "digest-placeholder",
 		}},
 		VM: map[string]config.VM{"demo": {
-			Image: "image:1", Network: "dev", IP: "192.0.2.2", CPU: 4, Mem: 1024,
+			Image: "image:1", TaskFile: "../tasks/setup.yaml", Network: "dev", IP: "192.0.2.2", CPU: 4, Mem: 1024,
 			Disk: 8, User: "guest", Password: "password-placeholder", SSHKey: "public-key-placeholder",
 		}},
 	}

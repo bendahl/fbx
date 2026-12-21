@@ -76,13 +76,13 @@ test work is authorized. See `pkg/manager`, `pkg/images`,
 
 **Inline provisioning in VM configuration** · Deferred
 
-Provisioning currently requires a separate YAML taskfile and an explicit
-`fbx vm provision <name> <taskfile>` invocation; VM configuration cannot
-contain provisioning steps. Consider allowing per-VM inline steps using the
-existing top-level `tasks` list format while retaining separate taskfiles.
-Execution timing, rerun behavior and the command interface remain design
-questions. See `pkg/config/config.go`, `pkg/config/provisioner.go` and
-`cmd/provision.go`.
+VM YAML entries can reference a separate taskfile with `taskfile`. These files
+run through `stack provision`, `stack start --provision` or the explicit
+`fbx vm provision <name> <taskfile>` command. Inline provisioning steps remain
+unsupported and deferred. Consider allowing inline steps using the existing
+`tasks` list format while retaining separate taskfiles. Inline execution timing,
+rerun behavior and the command interface remain design questions. See
+`pkg/config/config.go`, `pkg/config/provisioner.go` and `cmd/provision.go`.
 The maintainer requested backlog tracking only; do not implement yet.
 
 ### FBX-011

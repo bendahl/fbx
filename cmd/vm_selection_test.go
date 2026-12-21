@@ -43,7 +43,7 @@ func TestVMLifecycleRequiresExactlyOneSelector(t *testing.T) {
 }
 
 func TestVMFileSelectionValidatesBeforeManagerOperations(t *testing.T) {
-	for _, command := range [][]string{{"vm", "start"}, {"vm", "stop"}, {"stack", "stop"}} {
+	for _, command := range [][]string{{"vm", "start"}, {"vm", "stop"}, {"stack", "stop"}, {"stack", "provision"}} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			for _, tc := range []struct{ name, content, hint string }{
 				{"empty", "", "EOF"},
@@ -55,6 +55,7 @@ func TestVMFileSelectionValidatesBeforeManagerOperations(t *testing.T) {
 				{"malformed YAML", "vm: [", "yaml"},
 				{"unknown field", "vm: {dev: {unknown: value}}", "unknown"},
 				{"wrong field type", "vm: {dev: {cpu: many}}", "int"},
+				{"wrong taskfile type", "vm: {dev: {taskfile: [tasks.yaml]}}", "string"},
 				{"multiple documents", "vm: {first: {}}\n---\nvm: {second: {}}", "one YAML document"},
 				{"invalid VM name after valid entry", "vm: {first: {}, z.invalid: {}}", "invalid VM name"},
 			} {

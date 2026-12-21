@@ -194,7 +194,9 @@ It creates missing resources and completes missing VM staging before starting
 any VMs. Creation stops at the first error and retains completed work; no VM
 starts are attempted if creation fails. Once creation succeeds, startup attempts
 every listed VM and returns combined errors for failures. Successful starts are
-retained. Already running VMs are left running. No provisioning tasks are run.
+retained. Already running VMs are left running. Add `--provision` to run the
+VMs' referenced taskfiles after all VMs start successfully. A creation or startup
+failure prevents provisioning. Without that flag, taskfiles are ignored.
 Files containing only networks or images create those resources without VM
 startup.
 
@@ -231,12 +233,43 @@ Use the same regular account and login home consistently.
 
 ## Provision
 
-Provisioning is completely separate from VM configuration and startup.
-Keep tasks in a separate YAML taskfile and run
-`fbx vm provision <name> <taskfile>` explicitly against a running VM.
-Inline provisioning in the VM configuration is unsupported, and
-`fbx vm create`, `fbx stack create`, `fbx stack start` and `fbx vm start` never
-run provisioning tasks automatically.
+Keep tasks in separate YAML taskfiles. Run
+`fbx vm provision <name> <taskfile>` against a running VM, or reference a taskfile
+in each VM's stack configuration, alongside its image and other settings:
+
+```yaml
+vm:
+  dev-one:
+    image: debian:13
+    taskfile: tasks/setup.yaml
+```
+
+`taskfile` accepts an absolute path or a path relative to the stack file's
+directory. It is optional; VMs without it are skipped during stack provisioning.
+The path is read from the supplied stack file on each invocation and is not saved
+in the manager's VM definition. Inline task definitions in VM configuration are
+unsupported.
+
+Run referenced taskfiles for existing running VMs, preview them locally, or
+create, start and provision a stack in one command:
+
+```bash
+fbx stack provision -f examples/dev-sandbox/dev-vm.yaml --ask-become-pass
+fbx stack provision -f examples/dev-sandbox/dev-vm.yaml --plan
+fbx stack start -f examples/dev-sandbox/dev-vm.yaml --provision --ask-become-pass
+```
+
+`stack provision` does not create or start resources. It validates VM names,
+ignores creation settings and processes VMs in alphabetical order. Each taskfile
+stops on its first failed task; failures are collected while the remaining VMs
+are attempted. Missing/stopped VMs and unreadable or invalid taskfiles are
+reported as errors. Completed work is retained, and subsequent invocations run
+the referenced tasks again. Stack provisioning never uses unlisted VMs.
+
+`stack start --provision` finishes creation, then starts all listed VMs, then
+runs the same stack provisioning phase. It runs taskfiles for already running
+VMs too. `vm create`, `stack create` and `vm start` never run provisioning.
+`stack start` provisions only when `--provision` is set.
 
 A YAML task file contains a top-level `tasks` list of named tasks. Each task
 uses one provisioner:
@@ -270,6 +303,10 @@ fbx vm provision dev-one examples/tasks/tasks.example.yaml --ask-become-pass
 Relative host paths resolve from the task file directory.
 For Bash and script tasks, set `become: true` to run with elevated privileges. The default is `false`.
 Elevated steps use guest sudo, and `--ask-become-pass` (or `-K`) prompts once.
+For stack provisioning it prompts separately for each VM that needs sudo.
+`stack provision` and `stack start --provision` also accept `--identity` to select
+an SSH private key. On `stack start`, provisioning options require `--provision`;
+use `stack provision --plan` to preview taskfiles without creating resources.
 The client uses OpenSSH keys or ssh-agent.
 Provisioning skips host-key checking and leaves `known_hosts` untouched.
 Recursive transfers skip symlinks.

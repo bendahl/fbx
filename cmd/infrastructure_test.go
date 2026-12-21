@@ -12,13 +12,17 @@ import (
 
 	"fbx/pkg/config"
 	"fbx/pkg/manager"
+
+	"github.com/spf13/cobra"
 )
 
 type operationLog struct {
-	events []string
-	fail   map[string]error
-	vms    []manager.Instance
-	specs  map[string]config.VM
+	events        []string
+	fail          map[string]error
+	vms           []manager.Instance
+	specs         map[string]config.VM
+	taskfiles     map[string]string
+	provisionOpts map[string]provisionOptions
 }
 
 func (l *operationLog) record(event string) error {
@@ -60,6 +64,15 @@ func (l *operationLog) operations() operations {
 		},
 		startVM: func(_ context.Context, name string) (manager.Instance, error) {
 			return manager.Instance{Name: name}, l.record("vm-start/" + name)
+		},
+		provisionVM: func(_ *cobra.Command, args []string, ask, plan bool, identity string) error {
+			if l.taskfiles == nil {
+				l.taskfiles = make(map[string]string)
+				l.provisionOpts = make(map[string]provisionOptions)
+			}
+			l.taskfiles[args[0]] = args[1]
+			l.provisionOpts[args[0]] = provisionOptions{ask: ask, plan: plan, identity: identity}
+			return l.record("vm-provision/" + args[0])
 		},
 		createImage: func(_ context.Context, name string, _ config.Image) error {
 			return l.record("image-create/" + name)

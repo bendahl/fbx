@@ -123,7 +123,7 @@ func TestStackStopReportsListFailures(t *testing.T) {
 }
 
 func TestStackLifecycleRequiresFile(t *testing.T) {
-	for _, action := range []string{"start", "stop"} {
+	for _, action := range []string{"start", "stop", "provision"} {
 		for _, args := range [][]string{
 			{}, {"dev"}, {"--all"}, {"-f"}, {"-f", ""}, {"--file="},
 			{"dev", "-f", "unused.yaml"}, {"--config", "unused.yaml"},

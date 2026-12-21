@@ -19,9 +19,17 @@ relative paths resolve correctly.
    `password` before creating the VM.
    FBX displays the generated password once when it creates the disk.
 4. Run `./02_provision.sh` and enter the guest sudo password when prompted.
+   It uses `fbx stack provision -f dev-vm.yaml --ask-become-pass` to run each
+   VM's referenced `taskfile`.
    The [provisioning tasks](provisioner.yaml) run [vm-setup.sh](vm-setup.sh)
    to install development tools. Provisioning files define an ordered top-level
    `tasks` list, with one provisioner per task.
+
+To create, start and provision the stack together, use
+`fbx stack start -f dev-vm.yaml --provision --ask-become-pass`. Relative `taskfile`
+paths resolve from `dev-vm.yaml`'s directory; absolute paths are also accepted.
+VMs without a taskfile are skipped. Preview the referenced tasks without a
+running VM using `fbx stack provision -f dev-vm.yaml --plan`.
 
 Set `user` in the YAML file before creating the VM to choose a different
 guest account. Guest file transfers use paths relative to that account's

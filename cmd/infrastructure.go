@@ -22,6 +22,7 @@ type operations struct {
 	call          func(context.Context, manager.Request) (manager.Response, error)
 	createVM      func(context.Context, string, config.VM) (manager.Instance, error)
 	startVM       func(context.Context, string) (manager.Instance, error)
+	provisionVM   func(*cobra.Command, []string, bool, bool, string) error
 	createImage   func(context.Context, string, config.Image) error
 	deleteImage   func(string) error
 	removeVMDisks func([]manager.Instance) error
@@ -30,6 +31,7 @@ type operations struct {
 func localOperations() operations {
 	return operations{
 		call: manager.Call, createVM: virtualmachine.Create, startVM: virtualmachine.Start,
+		provisionVM: provisionVM,
 		createImage: images.Create, deleteImage: images.Delete,
 		removeVMDisks: func(vms []manager.Instance) error { return removeVMDisks(vms, images.Home) },
 	}
@@ -60,18 +62,24 @@ func newStackCommand(ops operations) *cobra.Command {
 	group.AddCommand(
 		newStackFileCommand("create", ops), newStackFileCommand("start", ops),
 		newStackFileCommand("stop", ops), newStackFileCommand("delete", ops),
+		newStackFileCommand("provision", ops),
 	)
 	return group
 }
 
 func newStackFileCommand(action string, ops operations) *cobra.Command {
 	var file string
+	var provision bool
+	var options provisionOptions
 	short := "Create infrastructure from a YAML file without starting VMs"
 	long := "Create all named networks, images and VMs in a YAML file. Existing VMs retain their saved settings; matching networks and images are reused. New VMs remain stopped until explicitly started."
 	switch action {
 	case "start":
 		short = "Create infrastructure from a YAML file and start its VMs"
-		long = "Create all named networks, images and VMs in a YAML file, then start the listed VMs in alphabetical order using their saved settings. Creation stops at the first failure without starting any VMs. After creation succeeds, startup attempts every listed VM and returns all failures. Provisioning tasks are not run."
+		long = "Create all named networks, images and VMs in a YAML file, then start the listed VMs in alphabetical order using their saved settings. Creation stops at the first failure without starting any VMs. After creation succeeds, startup attempts every listed VM and returns all failures. With --provision, run each VM's referenced taskfile after all VMs start successfully."
+	case "provision":
+		short = "Provision VMs using taskfiles referenced in a YAML stack"
+		long = "Run the taskfile referenced by each VM in a YAML stack, in alphabetical VM-name order. Relative taskfile paths resolve from the stack file directory. VMs without a taskfile are skipped. Existing VMs must be running; resources are not created or started. Failures are collected while remaining VMs are attempted."
 	case "stop":
 		short = "Stop VMs listed in a YAML file without deleting resources"
 		long = "Stop running VMs named in a YAML file in alphabetical order. Missing and already stopped VMs are skipped; other stop failures are collected while remaining VMs are attempted. Creation settings are ignored. VM definitions, disks, IP reservations, images and networks are retained."
@@ -86,6 +94,9 @@ func newStackFileCommand(action string, ops operations) *cobra.Command {
 		Example: "  fbx stack " + action + " -f machines.yaml",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if action == "start" && !provision && (cmd.Flags().Changed("ask-become-pass") || cmd.Flags().Changed("K") || cmd.Flags().Changed("identity")) {
+				return errors.New("provisioning options require --provision")
+			}
 			if file == "" {
 				return errors.New("--file must name a YAML configuration")
 			}
@@ -93,12 +104,15 @@ func newStackFileCommand(action string, ops operations) *cobra.Command {
 			if err := config.Load(file, &cfg); err != nil {
 				return err
 			}
-			if action == "stop" {
+			if action == "stop" || action == "provision" {
 				names, err := vmNames(cfg)
 				if err != nil {
 					return err
 				}
-				return ops.stopVMs(cmd, names)
+				if action == "stop" {
+					return ops.stopVMs(cmd, names)
+				}
+				return ops.provisionFile(cmd, file, cfg, options)
 			}
 			if err := validateResourceNames(cfg); err != nil {
 				return err
@@ -110,7 +124,12 @@ func newStackFileCommand(action string, ops operations) *cobra.Command {
 				return err
 			}
 			if action == "start" {
-				return ops.startVMs(cmd, slices.Sorted(maps.Keys(cfg.VM)), true)
+				if err := ops.startVMs(cmd, slices.Sorted(maps.Keys(cfg.VM)), true); err != nil {
+					return err
+				}
+				if provision {
+					return ops.provisionFile(cmd, file, cfg, options)
+				}
 			}
 			return nil
 		},
@@ -118,7 +137,35 @@ func newStackFileCommand(action string, ops operations) *cobra.Command {
 	command.Flags().StringVarP(&file, "file", "f", "", "YAML infrastructure configuration")
 	_ = command.MarkFlagRequired("file")
 	_ = command.MarkFlagFilename("file", "yaml", "yml")
+	if action == "start" {
+		command.Flags().BoolVar(&provision, "provision", false, "run referenced taskfiles after all VMs start successfully")
+	}
+	if action == "start" || action == "provision" {
+		options.addFlags(command, action == "provision")
+	}
 	return command
+}
+
+func (ops operations) provisionFile(cmd *cobra.Command, file string, cfg config.File, options provisionOptions) error {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, name := range slices.Sorted(maps.Keys(cfg.VM)) {
+		taskfile := cfg.VM[name].TaskFile
+		if taskfile == "" {
+			continue
+		}
+		if !filepath.IsAbs(taskfile) {
+			taskfile = filepath.Join(filepath.Dir(abs), taskfile)
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "vm/%s provisioning\n", name)
+		if err := ops.provisionVM(cmd, []string{name, taskfile}, options.ask, options.plan, options.identity); err != nil {
+			result = errors.Join(result, fmt.Errorf("provision %s: %w", name, err))
+		}
+	}
+	return result
 }
 
 // Validate every name before making changes, including names used only by delete.

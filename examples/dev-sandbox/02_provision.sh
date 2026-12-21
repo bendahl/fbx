@@ -1,3 +1,3 @@
 #!/bin/bash
 echo "Setting up dev environment"
-fbx vm provision dev-one provisioner.yaml --ask-become-pass
+fbx stack provision -f dev-vm.yaml --ask-become-pass
