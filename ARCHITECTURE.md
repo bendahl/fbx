@@ -55,8 +55,12 @@ One executable provides the CLI and the systemd entry point, `fbx __serve`.
 metadata and the installed manager's metadata locally for `fbx version`.
 The tag-push workflow in `.github/workflows/tag-build.yml` runs unit tests and
 cross-compiles Linux amd64 and arm64 binaries with CGO disabled through
-`build.sh`. It uploads archives containing the executable and license notices,
-plus SHA-256 checksums, as workflow artifacts.
+`build.sh`. It publishes the raw `fbx-linux-amd64` and `fbx-linux-arm64` binaries
+as separate assets on the tagged GitHub Release, alongside `SHA256SUMS`, `LICENSE`
+and `NOTICE`. The publishing step uses the runner's GitHub CLI and the workflow
+token with `contents: write`. New releases require an existing tag and use
+generated release notes. Reruns replace only the named assets and publish a draft
+after successful upload; runs for the same tag are serialized.
 The CLI prepares user-owned files. The root manager reserves identities and
 addresses, configures host resources and supervises one jailed process per VM.
 The manager persists definitions across restarts and tracks live processes in

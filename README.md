@@ -112,16 +112,20 @@ version and revision, which may omit the previous tag.
 
 ### Tagged Linux Builds
 
-Pushing any Git tag runs the [Tagged Linux builds workflow](.github/workflows/tag-build.yml).
+Pushing any Git tag runs the [Tagged Linux releases workflow](.github/workflows/tag-build.yml).
 It uses Go 1.27.5 as declared in `go.mod`, runs the unit tests on the Linux
 runner, and cross-compiles Linux amd64 and arm64 binaries with CGO disabled.
 Builds use `build.sh` to embed the tag and commit hash.
 
-Download the `fbx-linux` artifact from the completed workflow run. It contains
-`fbx-linux-amd64.tar.gz`, `fbx-linux-arm64.tar.gz` and `SHA256SUMS`.
-Each archive contains the `fbx` executable, `LICENSE` and `NOTICE`.
-Artifacts use the repository's configured retention period. The workflow
-does not create a GitHub Release or run host integration tests.
+Download the binary for your host from the tag's GitHub Release assets:
+`fbx-linux-amd64` for x86-64 or `fbx-linux-arm64` for ARM64. Each binary is a
+separate download. `SHA256SUMS`, `LICENSE` and `NOTICE` are separate assets too.
+Rename the downloaded binary to `fbx`, make it executable with `chmod +x fbx`
+and place it on your `PATH`.
+
+The workflow creates the tagged release with generated release notes, or updates
+its named assets when rerun. It publishes a draft after all assets upload
+successfully. Host integration tests are not run.
 
 ### Upgrade the FBX Manager
 

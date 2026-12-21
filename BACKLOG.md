@@ -24,8 +24,10 @@ version from `go.mod`; installation and architecture documentation agree.
 Formatting, build, tests, coverage, vet and the vulnerability scan passed
 with Go 1.27.5. Local Linux amd64 and arm64 cross-builds passed ELF target
 and compiler metadata checks with CGO disabled. The sandbox skipped the
-manager Unix-socket test. Verify both architecture archives from a hosted
-tag workflow run before distribution; that evidence remains pending.
+manager Unix-socket test. The tag workflow now publishes each raw platform binary
+as a separate GitHub Release asset, with checksums and license files alongside.
+Verify both binaries and their checksums from a hosted tag workflow run before
+distribution; that evidence remains pending.
 
 ## Improvements and technical debt
 

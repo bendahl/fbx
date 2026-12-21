@@ -1,4 +1,4 @@
-name: Tagged Linux builds
+name: Tagged Linux releases
 
 on:
   push:
@@ -6,7 +6,11 @@ on:
       - '**'
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -27,7 +31,7 @@ jobs:
       - name: Run unit tests
         run: go test ./...
 
-      - name: Build Linux archives
+      - name: Build Linux binaries
         shell: bash
         env:
           GOOS: linux
@@ -37,15 +41,32 @@ jobs:
           mkdir -p "$artifact_dir"
           for arch in amd64 arm64; do
             GOARCH="$arch" ./build.sh
-            tar -czf "$artifact_dir/fbx-linux-$arch.tar.gz" fbx LICENSE NOTICE
+            mv fbx "$artifact_dir/fbx-linux-$arch"
           done
+          cp LICENSE NOTICE "$artifact_dir/"
           cd "$artifact_dir"
-          sha256sum fbx-linux-*.tar.gz > SHA256SUMS
+          sha256sum fbx-linux-amd64 fbx-linux-arm64 > SHA256SUMS
 
-      - name: Upload Linux binaries
-        uses: actions/upload-artifact@v7
-        with:
-          name: fbx-linux
-          path: ${{ runner.temp }}/fbx-artifacts/
-          if-no-files-found: error
-          compression-level: 0
+      - name: Publish GitHub Release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          artifact_dir="$RUNNER_TEMP/fbx-artifacts"
+          assets=(
+            "$artifact_dir/fbx-linux-amd64"
+            "$artifact_dir/fbx-linux-arm64"
+            "$artifact_dir/SHA256SUMS"
+            "$artifact_dir/LICENSE"
+            "$artifact_dir/NOTICE"
+          )
+          if release_draft=$(gh release view --json isDraft --jq .isDraft -- "$RELEASE_TAG" 2>/dev/null); then
+            gh release upload --clobber -- "$RELEASE_TAG" "${assets[@]}"
+            if [[ "$release_draft" == true ]]; then
+              gh release edit --draft=false -- "$RELEASE_TAG"
+            fi
+          else
+            gh release create --verify-tag --title "$RELEASE_TAG" --generate-notes -- "$RELEASE_TAG" "${assets[@]}"
+          fi
