@@ -86,7 +86,7 @@ sequenceDiagram
     participant C as User CLI
     participant M as Root manager
     participant F as Jailed Firecracker
-    Note over C,M: fbx vm create or fbx apply -f
+    Note over C,M: fbx vm create or fbx stack create -f
     C->>M: Look up VM by name
     alt New VM
         C->>C: Validate registered image and SSH public key
@@ -112,11 +112,11 @@ sequenceDiagram
 ```
 
 `fbx vm create` takes command-line settings and prepares a stopped VM using
-registered images and networks. `fbx apply -f FILE` registers every listed
+registered images and networks. `fbx stack create -f FILE` registers every listed
 network, then image, then VM, in name order within each kind. It preserves
 existing VM definitions and completes missing staging on retries. Matching
-images and networks are reused; conflicting definitions fail. Apply stops on
-the first failure, retains earlier work and performs no pruning or startup.
+images and networks are reused; conflicting definitions fail. Stack creation
+stops on the first failure, retains earlier work and performs no pruning or startup.
 
 `fbx vm start` requires an existing registration and prepared assets. It does
 not reserve instances or stage missing disks. It accepts exactly one selector:
@@ -150,7 +150,7 @@ On deletion, the manager first stops the VM and saves the registry without
 its entry. The CLI then removes the VM directory. A stopped VM continues to
 reserve its IP and prevents deletion of its network.
 
-`fbx delete -f FILE` deletes listed VMs and disks before listed networks and
+`fbx stack delete -f FILE` deletes listed VMs and disks before listed networks and
 images. It ignores absent resources, continues after individual errors and
 returns accumulated failures. Unlisted resources are retained; a network still
 referenced by an unlisted VM remains protected by the manager. File deletion
@@ -246,13 +246,14 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   generated passwords once. The password field is excluded from manager JSON.
   Elevated tasks use guest sudo. `-K` prompts once for the guest password.
 - **Configuration.** `vm create` takes per-VM CLI settings and applies defaults.
-  Top-level `apply` and `delete` take explicit `--file` (`-f`) YAML files with
+  `stack create` and `stack delete` take explicit `--file` (`-f`) YAML files with
   named network, image and VM definitions. `vm start --file` and `vm stop --file`
   read that format only to select VM names; stop filters them to running
   instances. No command accepts `--config` or
   loads a home configuration implicitly. Existing VMs use saved settings.
-  Apply creates resources without starting or provisioning guests; delete
-  targets only names explicitly listed in the file.
+  Stack creation prepares resources without starting or provisioning guests;
+  stack deletion targets only names explicitly listed in the file. The file
+  defines the stack; there is no separate stack registry or ownership record.
 - **Disk tools.** Disk operations inject a private command runner per operation.
   The production runner in `pkg/disk/command.go` resolves utilities through
   `pkg/host`, fixes the locale to C, supports staging working directories and
@@ -300,6 +301,7 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
 | Term | Meaning in FBX |
 | --- | --- |
 | Image | Reusable `name:tag` template imported from a raw download. |
+| Stack | Networks, images and VMs described in an explicitly supplied YAML file. |
 | Instance | VM registered under a user's UID and VM name, with a generated ID. |
 | Disk | Per-instance writable ext4 root filesystem. |
 | Seed | NoCloud ISO containing guest identity, account and network configuration. |

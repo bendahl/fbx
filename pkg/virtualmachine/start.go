@@ -121,7 +121,7 @@ func (l lifecycle) start(ctx context.Context, name string) (manager.Instance, er
 	}
 	res, err := l.call(ctx, manager.Request{Action: "vm-get", Name: name})
 	if errors.Is(err, os.ErrNotExist) {
-		return manager.Instance{}, fmt.Errorf("VM %s does not exist; create it with fbx vm create or fbx apply: %w", name, err)
+		return manager.Instance{}, fmt.Errorf("VM %s does not exist; create it with fbx vm create or fbx stack create: %w", name, err)
 	}
 	if err != nil {
 		return manager.Instance{}, err

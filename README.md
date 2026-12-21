@@ -166,24 +166,25 @@ Selectors cannot be combined.
 Alternatively, define infrastructure in YAML as in the
 [development sandbox](./examples/dev-sandbox/). The top-level `network`, `image`,
 and `vm` maps are keyed by name. Put an OpenSSH public key in each VM's
-`ssh_pubkey` field before applying the file.
+`ssh_pubkey` field before creating the stack.
 
 ```bash
-fbx apply -f examples/dev-sandbox/dev-vm.yaml
+fbx stack create -f examples/dev-sandbox/dev-vm.yaml
 fbx vm start -f examples/dev-sandbox/dev-vm.yaml
 ```
 
-`fbx apply --file FILE` creates every listed network, image and VM, including
-networks and images not referenced by a VM. It creates networks first, then
-images, then VMs, with names sorted within each group. It leaves new VMs stopped
-and never runs provisioning. VM references omitted from the file must already
-exist, except for the automatically allocated default network.
+`fbx stack create --file FILE` creates every listed network, image and VM,
+including networks and images not referenced by a VM. It creates networks first,
+then images, then VMs, with names sorted within each group. It leaves new VMs
+stopped and never runs provisioning. VM references omitted from the file must
+already exist, except for the automatically allocated default network.
 
-Repeated apply reuses matching images and networks and preserves existing VM
-settings and disks. Conflicting image sources or network CIDRs are rejected;
-apply does not update existing VM definitions or prune resources omitted from
-the file. It stops on the first failure and retains resources already created.
-Retrying apply or VM creation completes a reservation whose VM directory is
+Repeating `stack create` reuses matching images and networks and preserves
+existing VM settings and disks. Conflicting image sources or network CIDRs are
+rejected; `stack create` does not update existing VM definitions or prune
+resources omitted from the file. It stops on the first failure and retains
+resources already created.
+Retrying stack or VM creation completes a reservation whose VM directory is
 missing. Repeating `vm create` also preserves the saved definition. Use a new
 VM name, or delete and recreate the VM, to apply a different definition.
 Deleting and recreating removes the old writable disk.
@@ -196,9 +197,12 @@ retained. Invalid YAML, invalid VM names, and files containing no VMs are
 rejected before any startup attempts. It never imports images, registers
 networks or VMs, or prepares missing VM disks.
 
-`--config` has been removed. Creation flags belong to `vm create`; use `apply -f`
-for YAML creation and `vm start -f` for starting existing instances selected by
-YAML. Files must contain one YAML document with known fields.
+Creation flags belong to `vm create`; use `stack create -f` for YAML creation
+and `vm start -f` for starting existing instances selected by YAML. Files must
+contain one YAML document with known fields.
+
+A stack is defined by the supplied file; FBX does not register a separate stack
+identity.
 
 The first usable address is the bridge gateway.
 A VM gets the next unassigned address if `--ip` is omitted; explicit addresses are checked against all running and stopped VMs in the subnet.
@@ -222,7 +226,7 @@ Provisioning is completely separate from VM configuration and startup.
 Keep tasks in a separate YAML taskfile and run
 `fbx vm provision <name> <taskfile>` explicitly against a running VM.
 Inline provisioning in the VM configuration is unsupported, and
-`fbx vm create`, `fbx apply` and `fbx vm start` never run provisioning tasks
+`fbx vm create`, `fbx stack create` and `fbx vm start` never run provisioning tasks
 automatically.
 
 A YAML task file defines an ordered list of named provisioning steps. Each step uses one provisioner.
@@ -292,10 +296,10 @@ Existing VMs have independent writable copies, and raw downloads stay cached.
 To remove infrastructure described in a YAML file, use:
 
 ```bash
-fbx delete -f examples/dev-sandbox/dev-vm.yaml
+fbx stack delete -f examples/dev-sandbox/dev-vm.yaml
 ```
 
-`fbx delete --file FILE` stops and deletes the listed VMs and their disks,
+`fbx stack delete --file FILE` stops and deletes the listed VMs and their disks,
 then deletes listed networks and images. Resources already removed are skipped,
 so deletion can be repeated after partial cleanup. Other failures are reported
 while cleanup continues for the remaining entries. A network still referenced

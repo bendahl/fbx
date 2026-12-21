@@ -88,7 +88,7 @@ The maintainer requested backlog tracking only; do not implement yet.
 
 **Support a shared SSH public key for batch VM creation** · Idea
 
-`fbx apply -f FILE` requires `ssh_pubkey` in every new VM definition.
+`fbx stack create -f FILE` requires `ssh_pubkey` in every new VM definition.
 `fbx vm create` accepts `--ssh-pubkey` for imperative creation, while
 `vm start` now starts existing instances only. A shared YAML key or default
 could reduce repetition. Discuss its precedence relative to per-VM keys

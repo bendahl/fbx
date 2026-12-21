@@ -12,9 +12,9 @@ relative paths resolve correctly.
    OpenSSH public key (for example, `~/.ssh/id_ed25519.pub`).
 2. Run `./00_start_firecracker.sh` to start the manager. Systemd may require
    authorization.
-3. Run `./01_create.sh` to apply the YAML infrastructure and then start
-   its listed VMs with `fbx vm start -f dev-vm.yaml`. Apply alone creates stopped
-   VMs. The example uses a bcrypt hash for a test password. To generate a new
+3. Run `./01_create.sh` to create the YAML infrastructure and then start
+   its listed VMs with `fbx vm start -f dev-vm.yaml`. Stack creation alone leaves
+   VMs stopped. The example uses a bcrypt hash for a test password. To generate a new
    sudo password, omit `password` before creating the VM.
    FBX displays the generated password once when it creates the disk.
 4. Run `./02_provision.sh` and enter the guest sudo password when prompted.
@@ -24,11 +24,11 @@ relative paths resolve correctly.
 Set `user` in the YAML file before creating the VM to choose a different
 guest account. Guest file transfers use paths relative to that account's
 home directory. To supply your own password, set `password` to a bcrypt
-hash in a private configuration file and pass that file to `fbx apply -f` before
-starting the VM.
+hash in a private configuration file and pass that file to `fbx stack create -f`
+before starting the VM.
 You can generate a hash interactively with `mkpasswd -m bcrypt`.
 
-To start already created VMs without applying the file again, run
+To start already created VMs without running stack creation again, run
 `fbx vm start -f dev-vm.yaml`. It reports missing or failed VMs and continues
 through all listed names. Supply exactly one of a name, `--all`, or `--file`.
 
@@ -61,6 +61,6 @@ If you skipped GitHub setup, use `fbx vm delete dev-one` to remove just the VM
 and its disk. The registered network and image remain available for reuse.
 
 To delete all networks, images and VMs listed in the YAML file, run
-`fbx delete -f dev-vm.yaml`. Already absent resources are skipped; a network
+`fbx stack delete -f dev-vm.yaml`. Already absent resources are skipped; a network
 referenced by another VM is retained with an error. This does not perform
 GitHub or local key cleanup.

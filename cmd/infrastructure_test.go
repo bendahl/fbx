@@ -105,39 +105,46 @@ vm:
   first: {image: base:1, network: dev, ssh_pubkey: public-key-placeholder}
 `
 
-func TestApplyCreatesAllResourcesInDependencyOrder(t *testing.T) {
+func TestStackCreateDependencyOrder(t *testing.T) {
 	file := infrastructureFile(t, infrastructureYAML)
 	for _, flag := range []string{"-f", "--file"} {
 		t.Run(flag, func(t *testing.T) {
 			log := new(operationLog)
-			output, err := runWithOperations(log.operations(), "apply", flag, file)
+			output, err := runWithOperations(log.operations(), "stack", "create", flag, file)
 			want := []string{"network-create/dev", "network-create/spare", "image-create/base:1", "image-create/spare:1", "vm-create/first", "vm-create/second"}
 			if err != nil || !reflect.DeepEqual(log.events, want) {
 				t.Fatalf("events = %v, error = %v", log.events, err)
 			}
-			if log.specs["first"].SSHKey != "public-key-placeholder" || !strings.Contains(output, "vm/second applied") {
-				t.Fatal("VM definition or progress output lost")
+			if log.specs["first"].SSHKey != "public-key-placeholder" {
+				t.Fatal("VM definition lost")
+			}
+			wantOutput := "network/dev created\nnetwork/spare created\nimage/base:1 created\nimage/spare:1 created\nvm/first created\nvm/second created\n"
+			if output != wantOutput {
+				t.Fatalf("output = %q, want %q", output, wantOutput)
 			}
 		})
 	}
 }
 
-func TestApplyStopsAtFirstFailure(t *testing.T) {
+func TestStackCreateStopsAtFirstFailure(t *testing.T) {
 	file := infrastructureFile(t, infrastructureYAML)
 	want := []string{"network-create/dev", "network-create/spare", "image-create/base:1", "image-create/spare:1", "vm-create/first", "vm-create/second"}
 	for i, event := range want {
 		t.Run(event, func(t *testing.T) {
 			failure := errors.New("operation failed")
 			log := &operationLog{fail: map[string]error{event: failure}}
-			_, err := runWithOperations(log.operations(), "apply", "-f", file)
+			_, err := runWithOperations(log.operations(), "stack", "create", "-f", file)
 			if !errors.Is(err, failure) || !reflect.DeepEqual(log.events, want[:i+1]) {
 				t.Fatalf("events = %v, error = %v", log.events, err)
+			}
+			if !strings.HasPrefix(err.Error(), "create ") {
+				t.Fatalf("error lacks creation context: %v", err)
 			}
 		})
 	}
 }
 
-func TestApplyIndependentResourceFiles(t *testing.T) {
+func TestStackCreateIndependentResourceFiles(t *testing.T) {
 	for _, tc := range []struct{ content, event string }{
 		{"network: {dev: {cidr: 192.168.10.0/24}}", "network-create/dev"},
 		{"image: {base:1: {url: https://example.invalid/base.raw}}", "image-create/base:1"},
@@ -145,7 +152,7 @@ func TestApplyIndependentResourceFiles(t *testing.T) {
 	} {
 		t.Run(tc.event, func(t *testing.T) {
 			log := new(operationLog)
-			_, err := runWithOperations(log.operations(), "apply", "-f", infrastructureFile(t, tc.content))
+			_, err := runWithOperations(log.operations(), "stack", "create", "-f", infrastructureFile(t, tc.content))
 			if err != nil || !reflect.DeepEqual(log.events, []string{tc.event}) {
 				t.Fatalf("events = %v, error = %v", log.events, err)
 			}
@@ -163,7 +170,7 @@ func TestDeleteFileOrderAndMissingResources(t *testing.T) {
 				log.fail = map[string]error{"vm-delete/first": os.ErrNotExist, "network-delete/dev": os.ErrNotExist, "image-delete/base:1": os.ErrNotExist}
 				want = []string{"vm-delete/first", "vm-delete/second", "disk-delete/two", "network-delete/dev", "network-delete/spare", "image-delete/base:1", "image-delete/spare:1"}
 			}
-			output, err := runWithOperations(log.operations(), "delete", "--file", file)
+			output, err := runWithOperations(log.operations(), "stack", "delete", "--file", file)
 			if err != nil || !reflect.DeepEqual(log.events, want) {
 				t.Fatalf("events = %v, error = %v", log.events, err)
 			}
@@ -180,7 +187,7 @@ func TestDeleteFileContinuesAndReportsFailures(t *testing.T) {
 		vms:  []manager.Instance{{Name: "first", ID: "one"}},
 		fail: map[string]error{"disk-delete/one": failure, "vm-delete/second": failure, "network-delete/dev": failure, "image-delete/base:1": failure},
 	}
-	_, err := runWithOperations(log.operations(), "delete", "-f", infrastructureFile(t, infrastructureYAML))
+	_, err := runWithOperations(log.operations(), "stack", "delete", "-f", infrastructureFile(t, infrastructureYAML))
 	for _, text := range []string{"delete vm first", "delete vm second", "delete network dev", "delete image base:1"} {
 		if err == nil || !strings.Contains(err.Error(), text) {
 			t.Fatalf("error %v lacks %q", err, text)
@@ -192,17 +199,17 @@ func TestDeleteFileContinuesAndReportsFailures(t *testing.T) {
 }
 
 func TestFileCommandsValidateBeforeMutating(t *testing.T) {
-	for _, action := range []string{"apply", "delete"} {
+	for _, action := range []string{"create", "delete"} {
 		for _, content := range []string{"", "{}", "vm: [", "unknown: {}", "vm: {first: {}}\n---\nvm: {}", "network: {'../bad': {}}", "image: {untagged: {}}", "vm: {'../bad': {}}"} {
 			t.Run(action+"/"+content, func(t *testing.T) {
 				log := new(operationLog)
-				_, err := runWithOperations(log.operations(), action, "-f", infrastructureFile(t, content))
+				_, err := runWithOperations(log.operations(), "stack", action, "-f", infrastructureFile(t, content))
 				if err == nil || len(log.events) != 0 {
 					t.Fatalf("events = %v, error = %v", log.events, err)
 				}
 			})
 		}
-		for _, args := range [][]string{{action}, {action, "-f", ""}, {action, "-f", filepath.Join(t.TempDir(), "missing")}, {action, "--config", "unused"}} {
+		for _, args := range [][]string{{"stack", action}, {"stack", action, "-f", ""}, {"stack", action, "-f", filepath.Join(t.TempDir(), "missing")}, {"stack", action, "--config", "unused"}} {
 			log := new(operationLog)
 			if _, err := runWithOperations(log.operations(), args...); err == nil || len(log.events) != 0 {
 				t.Fatalf("accepted invalid command %v", args)
@@ -321,7 +328,7 @@ func TestDeleteCleansReleasedDisksOnPartialManagerFailure(t *testing.T) {
 func TestDeleteIgnoresObsoleteCreationSettings(t *testing.T) {
 	file := infrastructureFile(t, `vm: {first: {cpu: -1, image: untagged, ssh_pubkey: ''}}`)
 	log := new(operationLog)
-	if _, err := runWithOperations(log.operations(), "delete", "-f", file); err != nil || !reflect.DeepEqual(log.events, []string{"vm-delete/first"}) {
+	if _, err := runWithOperations(log.operations(), "stack", "delete", "-f", file); err != nil || !reflect.DeepEqual(log.events, []string{"vm-delete/first"}) {
 		t.Fatalf("events = %v, error = %v", log.events, err)
 	}
 }

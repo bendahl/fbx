@@ -122,7 +122,7 @@ func newStartCommand(ops operations) *cobra.Command {
 	command := &cobra.Command{
 		Use:     "start [name]",
 		Short:   "Start existing virtual machines",
-		Long:    "Start existing VMs using exactly one selector: a name, --all for every registered VM, or --file for VM names listed in YAML. File settings never create or reconfigure resources. File-based startup attempts every listed VM and returns all failures. Create VMs first with fbx vm create or fbx apply.",
+		Long:    "Start existing VMs using exactly one selector: a name, --all for every registered VM, or --file for VM names listed in YAML. File settings never create or reconfigure resources. File-based startup attempts every listed VM and returns all failures. Create VMs first with fbx vm create or fbx stack create.",
 		Example: "  fbx vm start dev\n  fbx vm start --all\n  fbx vm start -f machines.yaml",
 		Args:    selection.validate,
 		RunE: func(cmd *cobra.Command, args []string) error {

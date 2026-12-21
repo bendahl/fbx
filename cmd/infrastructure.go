@@ -55,7 +55,13 @@ func (ops operations) deleteVMs(ctx context.Context, request manager.Request) er
 	return errors.Join(err, ops.removeVMDisks(res.VMs))
 }
 
-func newFileCommand(action string, ops operations) *cobra.Command {
+func newStackCommand(ops operations) *cobra.Command {
+	group := commandGroup("stack", "Manage infrastructure described in a YAML file")
+	group.AddCommand(newStackFileCommand("create", ops), newStackFileCommand("delete", ops))
+	return group
+}
+
+func newStackFileCommand(action string, ops operations) *cobra.Command {
 	var file string
 	short := "Create infrastructure from a YAML file without starting VMs"
 	long := "Create all named networks, images and VMs in a YAML file. Existing VMs retain their saved settings; matching networks and images are reused. New VMs remain stopped until explicitly started."
@@ -67,7 +73,7 @@ func newFileCommand(action string, ops operations) *cobra.Command {
 		Use:     action,
 		Short:   short,
 		Long:    long,
-		Example: "  fbx " + action + " -f machines.yaml",
+		Example: "  fbx stack " + action + " -f machines.yaml",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if file == "" {
@@ -83,7 +89,7 @@ func newFileCommand(action string, ops operations) *cobra.Command {
 			if action == "delete" {
 				return ops.deleteFile(cmd, cfg)
 			}
-			return ops.applyFile(cmd, cfg)
+			return ops.createFile(cmd, cfg)
 		},
 	}
 	command.Flags().StringVarP(&file, "file", "f", "", "YAML infrastructure configuration")
@@ -115,26 +121,26 @@ func validateResourceNames(cfg config.File) error {
 	return nil
 }
 
-func (ops operations) applyFile(cmd *cobra.Command, cfg config.File) error {
+func (ops operations) createFile(cmd *cobra.Command, cfg config.File) error {
 	ctx := cmd.Context()
 	for _, name := range slices.Sorted(maps.Keys(cfg.Network)) {
 		_, err := ops.call(ctx, manager.Request{Action: "network-create", Name: name, CIDR: cfg.Network[name].CIDR})
 		if err != nil {
-			return fmt.Errorf("apply network %s: %w", name, err)
+			return fmt.Errorf("create network %s: %w", name, err)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "network/%s applied\n", name)
+		fmt.Fprintf(cmd.OutOrStdout(), "network/%s created\n", name)
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Image)) {
 		if err := ops.createImage(ctx, name, cfg.Image[name]); err != nil {
-			return fmt.Errorf("apply image %s: %w", name, err)
+			return fmt.Errorf("create image %s: %w", name, err)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "image/%s applied\n", name)
+		fmt.Fprintf(cmd.OutOrStdout(), "image/%s created\n", name)
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.VM)) {
 		if _, err := ops.createVM(ctx, name, cfg.VM[name]); err != nil {
-			return fmt.Errorf("apply VM %s: %w", name, err)
+			return fmt.Errorf("create VM %s: %w", name, err)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "vm/%s applied\n", name)
+		fmt.Fprintf(cmd.OutOrStdout(), "vm/%s created\n", name)
 	}
 	return nil
 }

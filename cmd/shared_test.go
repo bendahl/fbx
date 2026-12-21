@@ -51,8 +51,10 @@ func TestGeneratedHelpAndCompletion(t *testing.T) {
 		{"help vm start", "--all"},
 		{"vm start --help", "-f, --file"},
 		{"vm stop --help", "-f, --file"},
-		{"apply --help", "-f, --file"},
-		{"delete --help", "-f, --file"},
+		{"stack --help", "Manage infrastructure described in a YAML file"},
+		{"help stack create", "-f, --file"},
+		{"stack create --help", "fbx stack create -f machines.yaml"},
+		{"stack delete --help", "fbx stack delete -f machines.yaml"},
 		{"vm list -av --help", "-a, --all"},
 		{"vm list --a --v --help", "-v, --verbose"},
 		{"vm provision -K --help", "-K, --ask-become-pass"},
@@ -62,7 +64,10 @@ func TestGeneratedHelpAndCompletion(t *testing.T) {
 		{"network delete --help", "--all"},
 		{"completion bash", "__start_fbx"},
 		{"__complete vm create --c", "--cpu"},
-		{"__complete apply --f", "--file"},
+		{"__complete stack cr", "create"},
+		{"__complete stack de", "delete"},
+		{"__complete stack create --f", "--file"},
+		{"__complete stack delete --f", "--file"},
 		{"__complete vm start --f", "--file"},
 		{"__complete vm stop --f", "--file"},
 	} {
@@ -81,7 +86,8 @@ func TestInvalidCommands(t *testing.T) {
 		"manager upgrade extra", "vm unknown", "image list extra", "network create missing", "firecracker start extra",
 		"vm start", "vm create", "vm create dev --config missing",
 		"vm create dev --all", "vm start dev --image image:1", "vm start --all --config missing --cpu 2",
-		"apply", "delete", "apply extra -f missing", "delete extra -f missing",
+		"stack", "stack unknown", "stack apply -f missing", "stack -f missing",
+		"stack create", "stack delete", "stack create extra -f missing", "stack delete extra -f missing",
 		"vm stop dev --all", "vm delete dev --all", "vm delete -f missing.yaml", "vm provision dev", "vm list --cpu 2",
 		"image delete", "network delete dev --all",
 	} {
@@ -91,6 +97,41 @@ func TestInvalidCommands(t *testing.T) {
 				t.Fatalf("expected usage error, got %v: %s", err, output)
 			}
 		})
+	}
+}
+
+func TestRemovedTopLevelFileCommands(t *testing.T) {
+	file := infrastructureFile(t, infrastructureYAML)
+	for _, action := range []string{"apply", "delete"} {
+		t.Run(action, func(t *testing.T) {
+			log := new(operationLog)
+			_, err := runWithOperations(log.operations(), action, "-f", file)
+			if err == nil || len(log.events) != 0 {
+				t.Fatalf("removed command executed: events = %v, error = %v", log.events, err)
+			}
+		})
+	}
+	for _, args := range [][]string{{"--help"}, {"__complete", ""}} {
+		output, err := execute(t, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var foundStack bool
+		for _, line := range strings.Split(output, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			switch fields[0] {
+			case "apply", "delete":
+				t.Fatalf("removed command advertised for %v: %s", args, line)
+			case "stack":
+				foundStack = true
+			}
+		}
+		if !foundStack {
+			t.Fatalf("stack missing for %v: %s", args, output)
+		}
 	}
 }
 

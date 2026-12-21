@@ -201,7 +201,7 @@ func TestStartOnlyStartsExistingInstance(t *testing.T) {
 func TestStartMissingAndFailurePaths(t *testing.T) {
 	f := testLifecycle(t)
 	_, err := f.start(context.Background(), "dev")
-	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "fbx vm create") || !reflect.DeepEqual(f.events, []string{"vm-get"}) {
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "fbx vm create or fbx stack create") || !reflect.DeepEqual(f.events, []string{"vm-get"}) {
 		t.Fatalf("missing VM: events = %v, error = %v", f.events, err)
 	}
 	for _, point := range []string{"vm-get", "vm-start"} {
