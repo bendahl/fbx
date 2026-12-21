@@ -45,6 +45,10 @@ func vmNamesFromFile(file string) ([]string, error) {
 	if err := config.Load(file, &cfg); err != nil {
 		return nil, err
 	}
+	return vmNames(cfg)
+}
+
+func vmNames(cfg config.File) ([]string, error) {
 	names := slices.Sorted(maps.Keys(cfg.VM))
 	if len(names) == 0 {
 		return nil, errors.New("file contains no VMs")

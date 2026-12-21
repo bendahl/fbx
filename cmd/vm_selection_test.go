@@ -43,8 +43,8 @@ func TestVMLifecycleRequiresExactlyOneSelector(t *testing.T) {
 }
 
 func TestVMFileSelectionValidatesBeforeManagerOperations(t *testing.T) {
-	for _, action := range []string{"start", "stop"} {
-		t.Run(action, func(t *testing.T) {
+	for _, command := range [][]string{{"vm", "start"}, {"vm", "stop"}, {"stack", "stop"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			for _, tc := range []struct{ name, content, hint string }{
 				{"empty", "", "EOF"},
 				{"empty object", "{}", "no VMs"},
@@ -60,7 +60,7 @@ func TestVMFileSelectionValidatesBeforeManagerOperations(t *testing.T) {
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					log := new(operationLog)
-					_, err := runWithOperations(log.operations(), "vm", action, "-f", infrastructureFile(t, tc.content))
+					_, err := runWithOperations(log.operations(), command[0], command[1], "-f", infrastructureFile(t, tc.content))
 					if err == nil || !strings.Contains(err.Error(), tc.hint) || len(log.events) != 0 {
 						t.Fatalf("file validation: events = %v, error = %v", log.events, err)
 					}
@@ -68,7 +68,7 @@ func TestVMFileSelectionValidatesBeforeManagerOperations(t *testing.T) {
 			}
 			for _, file := range []string{filepath.Join(t.TempDir(), "missing.yaml"), t.TempDir()} {
 				log := new(operationLog)
-				if _, err := runWithOperations(log.operations(), "vm", action, "-f", file); err == nil || len(log.events) != 0 {
+				if _, err := runWithOperations(log.operations(), command[0], command[1], "-f", file); err == nil || len(log.events) != 0 {
 					t.Fatalf("file read failure ignored: events = %v, error = %v", log.events, err)
 				}
 			}

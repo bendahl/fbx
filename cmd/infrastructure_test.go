@@ -129,18 +129,20 @@ func TestStackCreateDependencyOrder(t *testing.T) {
 func TestStackCreateStopsAtFirstFailure(t *testing.T) {
 	file := infrastructureFile(t, infrastructureYAML)
 	want := []string{"network-create/dev", "network-create/spare", "image-create/base:1", "image-create/spare:1", "vm-create/first", "vm-create/second"}
-	for i, event := range want {
-		t.Run(event, func(t *testing.T) {
-			failure := errors.New("operation failed")
-			log := &operationLog{fail: map[string]error{event: failure}}
-			_, err := runWithOperations(log.operations(), "stack", "create", "-f", file)
-			if !errors.Is(err, failure) || !reflect.DeepEqual(log.events, want[:i+1]) {
-				t.Fatalf("events = %v, error = %v", log.events, err)
-			}
-			if !strings.HasPrefix(err.Error(), "create ") {
-				t.Fatalf("error lacks creation context: %v", err)
-			}
-		})
+	for _, action := range []string{"create", "start"} {
+		for i, event := range want {
+			t.Run(action+"/"+event, func(t *testing.T) {
+				failure := errors.New("operation failed")
+				log := &operationLog{fail: map[string]error{event: failure}}
+				_, err := runWithOperations(log.operations(), "stack", action, "-f", file)
+				if !errors.Is(err, failure) || !reflect.DeepEqual(log.events, want[:i+1]) {
+					t.Fatalf("events = %v, error = %v", log.events, err)
+				}
+				if !strings.HasPrefix(err.Error(), "create ") {
+					t.Fatalf("error lacks creation context: %v", err)
+				}
+			})
+		}
 	}
 }
 
@@ -199,7 +201,7 @@ func TestDeleteFileContinuesAndReportsFailures(t *testing.T) {
 }
 
 func TestFileCommandsValidateBeforeMutating(t *testing.T) {
-	for _, action := range []string{"create", "delete"} {
+	for _, action := range []string{"create", "start", "delete"} {
 		for _, content := range []string{"", "{}", "vm: [", "unknown: {}", "vm: {first: {}}\n---\nvm: {}", "network: {'../bad': {}}", "image: {untagged: {}}", "vm: {'../bad': {}}"} {
 			t.Run(action+"/"+content, func(t *testing.T) {
 				log := new(operationLog)

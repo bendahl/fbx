@@ -12,10 +12,11 @@ relative paths resolve correctly.
    OpenSSH public key (for example, `~/.ssh/id_ed25519.pub`).
 2. Run `./00_start_firecracker.sh` to start the manager. Systemd may require
    authorization.
-3. Run `./01_create.sh` to create the YAML infrastructure and then start
-   its listed VMs with `fbx vm start -f dev-vm.yaml`. Stack creation alone leaves
-   VMs stopped. The example uses a bcrypt hash for a test password. To generate a new
-   sudo password, omit `password` before creating the VM.
+3. Run `./01_create.sh` to create the YAML infrastructure and start its listed
+   VMs with `fbx stack start -f dev-vm.yaml`. To create resources while leaving
+   new VMs stopped, use `fbx stack create -f dev-vm.yaml`. The example uses a
+   bcrypt hash for a test password. To generate a new sudo password, omit
+   `password` before creating the VM.
    FBX displays the generated password once when it creates the disk.
 4. Run `./02_provision.sh` and enter the guest sudo password when prompted.
    The [provisioning tasks](provisioner.yaml) run [vm-setup.sh](vm-setup.sh)
@@ -48,10 +49,11 @@ Git identity. Set your own identity inside the guest before committing.
 
 ## Stop without deleting
 
-Run `fbx vm stop -f dev-vm.yaml` to stop the listed running VMs while retaining
-their disks and saved definitions. Missing and already stopped VMs are skipped.
-Use exactly one selector: a VM name, `--all`, or `--file`. Restart the listed
-instances with `fbx vm start -f dev-vm.yaml`.
+Run `fbx stack stop -f dev-vm.yaml` to stop the listed running VMs while retaining
+their disks, saved definitions, images and networks. Missing and already stopped
+VMs are skipped. Restart with `fbx stack start -f dev-vm.yaml`; it creates missing
+resources before starting the listed VMs. To start existing instances without
+creating resources, use `fbx vm start -f dev-vm.yaml`.
 
 ## Cleanup
 

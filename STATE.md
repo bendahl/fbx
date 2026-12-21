@@ -2,25 +2,30 @@
 
 ## Current focus
 
-FBX is an experimental early alpha. YAML infrastructure creation and deletion
-now live under `fbx stack create -f FILE` and `fbx stack delete -f FILE`.
-The former top-level `apply` and `delete` commands are removed without aliases.
-Creation progress and errors use create/created wording. Resource ordering,
-validation, retry and partial-failure behavior are preserved. A stack is defined
-by its file; no separate registry or ownership record was introduced.
+FBX is an experimental early alpha. `fbx stack start -f FILE` runs stack
+creation first, then starts all listed VMs alphabetically using saved settings.
+Missing resources and VM staging are prepared through the existing creation
+flow. A creation failure prevents startup and retains completed work; startup
+attempts every VM and combines failures. No provisioning runs.
 
-Routing, startup guidance, tests, documentation and the sandbox script are
-updated. During v0.x, the README documents the current API without migration
-notes. `vm start -f`, `vm stop -f` and explicit VM provisioning retain their
-interfaces. Full local checks passed with Go 1.27.5; details are below. No live
-manager, KVM or systemd operations were run. Host verification of file-selected
-start/stop and stack deletion remains pending.
+`fbx stack stop -f FILE` shares file-selected VM stopping: it stops only listed
+running VMs, skips missing/stopped instances and tolerates deletion after listing.
+Other failures are combined. Definitions, disks, IP reservations, images and
+networks are preserved. Stop requires at least one valid VM name; start accepts
+network/image-only stacks. Both commands require `--file` (`-f`).
+
+`cmd/infrastructure.go` wires the commands; `cmd/vm.go` shares startup/shutdown
+helpers and `cmd/vm_selection.go` validates names from decoded YAML. Existing VM
+command behavior is preserved. Tests, help/completion, documentation and the
+sandbox script are updated. During v0.x the README documents the current API
+without migration notes. Full local checks passed with Go 1.27.5. No live
+manager, KVM or systemd operations were run; host verification remains pending.
 
 ## Implementation status
 
 - One Go executable provides the Cobra CLI and the explicitly started systemd manager. The manager authenticates Unix peers, scopes definitions by UID, persists registrations and launches each VM through the jailer and a private Firecracker API socket.
 - Tagged image templates, independent writable ext4 disks, named shared subnets, fixed or automatic addresses, NAT, cloud-init and ordered SSH provisioning are implemented. See [ARCHITECTURE.md](ARCHITECTURE.md) and [README.md](README.md).
-- The CLI lifecycle split reuses the existing manager protocol and ownership checks. File operations create networks, images and VMs in sorted order within each kind; deletion runs VMs, networks and images. Stack creation stops on its first error and retains earlier work. Startup no longer stages missing disks; retry VM or stack creation to complete an interrupted reservation.
+- The CLI lifecycle split reuses the existing manager protocol and ownership checks. File operations create networks, images and VMs in sorted order within each kind; deletion runs VMs, networks and images. Stack creation stops on its first error and retains earlier work. `vm start` does not stage missing disks; `stack start` prepares them through creation before startup. Retry VM/stack creation or stack startup to complete an interrupted reservation.
 - Earlier work added version reporting, manager replacement with a separate restart confirmation, disk command injection and expanded disk, configuration and digest tests. Boot assets have explicit readable modes inside the private jail; the maintainer has now confirmed successful guest boot.
 - Apache 2.0 licensing and the copyright notice are included. Generated sandbox SSH key files are ignored. The example guest password is deliberately public and not reused; displaying newly generated passwords is an intentional design choice.
 - `.github/workflows/tag-build.yml` runs unit tests on tag pushes and builds Linux amd64 and arm64 archives through `build.sh` with CGO disabled. The `fbx-linux` workflow artifact includes the executables, license notices and checksums. Hosted build results and artifacts for `v0.1.0` remain unverified.
@@ -29,10 +34,10 @@ start/stop and stack deletion remains pending.
 
 | Evidence | Result |
 | --- | --- |
-| Stack CLI and lifecycle regressions | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 35.0% overall, 63.0% CLI; stack constructors, creation/deletion orchestration and name validation are 100%. Tests cover both file flags, dependency ordering, progress/error wording, validation before mutation, partial failures, missing resources, removed top-level commands, help/completion and existing VM operations. Changed documentation targets and sandbox Bash syntax passed. The manager Unix-socket test skips because the sandbox denies socket setup; no live host operations were run. |
+| Stack start/stop and lifecycle regressions | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 35.5% overall, 64.4% CLI; stack constructors, shared startup/shutdown helpers and VM-name loading/validation are 100%. Tests cover both file flags, creation before startup, creation failures preventing startup, network/image-only startup, collected startup errors, stop selection and resource retention, missing/stopped/deleted VMs, manager failures, ignored creation settings on stop, invalid files/flags, help/completion and existing VM operations. Changed documentation links and sandbox Bash syntax passed. The manager Unix-socket test skips because the sandbox denies socket setup; no live host operations were run. |
 | Public-preview code review | Formatting, build, tests, coverage and vet passed with Go 1.27.5. Overall statement coverage was 26.4%; configuration and digest were 100%, disk 94.3%, manager 7.3% and release 24.6%. See [FBX-010](BACKLOG.md#fbx-010) for test gaps. |
 | Go 1.27 upgrade | The official Go download metadata confirmed 1.27.5 as the latest stable Go 1.27 release. Formatting, build, full tests, coverage and vet passed with that exact toolchain after updating `go.mod`. The manager Unix-socket test skipped because the sandbox denied socket setup; manager coverage was 4.8% with that test skipped. Documentation paths, backlog anchors and Bash syntax passed. |
-| Vulnerability check | Rechecked after the stack CLI change with Go 1.27.5: no affected symbols or imported packages, with 17 module advisories without affected calls. |
+| Vulnerability check | Rechecked after stack start/stop with Go 1.27.5: no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Credential and publication privacy review | Refreshed review covered 150 distinct reachable file versions and commit messages. No private keys, recognizable provider tokens or credential-bearing URLs were detected. All bcrypt matches refer to the same deliberate example hash. Current work notes contain no credentials or confidential host details. Older example revisions retain account-specific home paths in Git history; current examples use relative paths or placeholders. Generated sandbox key paths are ignored. Hosted Actions logs and artifacts were not reviewed. |
 | Tag workflow and release builds | The workflow reads Go 1.27.5 from `go.mod`. Local Linux amd64 and arm64 cross-builds passed ELF target, Go 1.27.5 compiler and CGO-disabled metadata checks; the amd64 binary ran successfully. Earlier archive checks covered executable modes, tag metadata, license contents and checksums. Hosted tag artifacts using the updated toolchain remain unverified. |
 | Maintainer-reported file creation check | The maintainer confirmed the former apply operation works and reviewed the implementation before its move to stack create. File deletion and the separated startup flow remain pending host checks. |
@@ -40,7 +45,7 @@ start/stop and stack deletion remains pending.
 
 ## Known limitations and next steps
 
-- Remaining host checks: confirm `vm stop -f` stops only listed running VMs, ignores missing/stopped entries and preserves definitions, disks and IPs. Also verify file-selected startup and `stack delete -f`, including protection of unlisted VMs and referenced networks. The sandbox YAML requires a public key in each VM definition before stack creation.
+- Remaining host checks: verify `stack start -f` with missing and existing resources, including retrying partial creation and preserving existing disks. Verify `stack stop -f` and `vm stop -f` stop only listed running VMs and preserve definitions, disks and IPs. File-selected VM startup and `stack delete -f` also need host evidence, including protection of unlisted VMs and referenced networks. The sandbox YAML requires a public key in each new VM definition before creation/startup.
 - Recovery, boot diagnostics, SSH host authentication and request serialization remain tracked in [FBX-002](BACKLOG.md#fbx-002), [FBX-003](BACKLOG.md#fbx-003), [FBX-004](BACKLOG.md#fbx-004) and [FBX-005](BACKLOG.md#fbx-005). Other ideas remain in the backlog.
 - Inline provisioning is deferred under [FBX-012](BACKLOG.md#fbx-012); the README explicitly documents the separate taskfile and command requirement. Do not implement yet. Cleanup verification remains separate outstanding host evidence.
 - Complete FBX-013 by verifying the hosted `v0.1.0` tag workflow and both architecture archives before distributing binaries. Further implementation remains subject to the user's requested scope.

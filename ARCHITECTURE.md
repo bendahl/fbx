@@ -118,6 +118,14 @@ existing VM definitions and completes missing staging on retries. Matching
 images and networks are reused; conflicting definitions fail. Stack creation
 stops on the first failure, retains earlier work and performs no pruning or startup.
 
+`fbx stack start -f FILE` runs the same creation phase as `stack create`, then
+starts all listed VMs in name order through the shared CLI startup helper.
+Creation failures prevent the startup phase and retain completed work. Startup
+attempts every listed VM and accumulates failures while retaining successful
+starts. Existing VM definitions and disks are preserved; the manager treats
+starting an already running VM as a no-op. Files containing only networks or
+images create those resources without starting VMs. No provisioning runs.
+
 `fbx vm start` requires an existing registration and prepared assets. It does
 not reserve instances or stage missing disks. It accepts exactly one selector:
 a VM name, `--all` for the invoking user's registered VMs, or `--file` (`-f`)
@@ -145,6 +153,11 @@ selected VMs are attempted. Named stop retains its existing missing-VM error,
 and `--all` continues using the manager's batch stop. Stop retains registrations,
 disks, IP reservations, image templates and network definitions. Normal runtime
 cleanup still removes per-launch resources; no deletion request is sent.
+
+`fbx stack stop -f FILE` uses the same VM-name validation and file-selected stop
+helper as `vm stop -f`. It requires a file containing at least one valid VM name,
+ignores creation settings and image/network definitions, and retains all
+persistent resources. Manager operations and ownership checks are unchanged.
 
 On deletion, the manager first stops the VM and saves the registry without
 its entry. The CLI then removes the VM directory. A stopped VM continues to
@@ -246,14 +259,16 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   generated passwords once. The password field is excluded from manager JSON.
   Elevated tasks use guest sudo. `-K` prompts once for the guest password.
 - **Configuration.** `vm create` takes per-VM CLI settings and applies defaults.
-  `stack create` and `stack delete` take explicit `--file` (`-f`) YAML files with
-  named network, image and VM definitions. `vm start --file` and `vm stop --file`
+  Stack commands require explicit `--file` (`-f`) YAML files with named network,
+  image and VM definitions. `vm start --file` and `vm stop --file`
   read that format only to select VM names; stop filters them to running
   instances. No command accepts `--config` or
   loads a home configuration implicitly. Existing VMs use saved settings.
-  Stack creation prepares resources without starting or provisioning guests;
-  stack deletion targets only names explicitly listed in the file. The file
-  defines the stack; there is no separate stack registry or ownership record.
+  `stack create` prepares resources; `stack start` prepares them and then starts
+  listed VMs. Neither provisions guests. `stack stop` stops listed running VMs
+  while retaining persistent resources; `stack delete` removes only resources
+  explicitly listed in the file. The file defines the stack; there is no separate
+  stack registry or ownership record.
 - **Disk tools.** Disk operations inject a private command runner per operation.
   The production runner in `pkg/disk/command.go` resolves utilities through
   `pkg/host`, fixes the locale to C, supports staging working directories and

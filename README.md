@@ -169,8 +169,7 @@ and `vm` maps are keyed by name. Put an OpenSSH public key in each VM's
 `ssh_pubkey` field before creating the stack.
 
 ```bash
-fbx stack create -f examples/dev-sandbox/dev-vm.yaml
-fbx vm start -f examples/dev-sandbox/dev-vm.yaml
+fbx stack start -f examples/dev-sandbox/dev-vm.yaml
 ```
 
 `fbx stack create --file FILE` creates every listed network, image and VM,
@@ -188,6 +187,16 @@ Retrying stack or VM creation completes a reservation whose VM directory is
 missing. Repeating `vm create` also preserves the saved definition. Use a new
 VM name, or delete and recreate the VM, to apply a different definition.
 Deleting and recreating removes the old writable disk.
+
+`fbx stack start --file FILE` performs the same creation as `stack create`,
+then starts every listed VM in alphabetical order using its saved settings.
+It creates missing resources and completes missing VM staging before starting
+any VMs. Creation stops at the first error and retains completed work; no VM
+starts are attempted if creation fails. Once creation succeeds, startup attempts
+every listed VM and returns combined errors for failures. Successful starts are
+retained. Already running VMs are left running. No provisioning tasks are run.
+Files containing only networks or images create those resources without VM
+startup.
 
 `vm start -f` uses the file only to select VM names, in alphabetical order.
 It uses each existing instance's saved settings and ignores creation values
@@ -226,8 +235,8 @@ Provisioning is completely separate from VM configuration and startup.
 Keep tasks in a separate YAML taskfile and run
 `fbx vm provision <name> <taskfile>` explicitly against a running VM.
 Inline provisioning in the VM configuration is unsupported, and
-`fbx vm create`, `fbx stack create` and `fbx vm start` never run provisioning tasks
-automatically.
+`fbx vm create`, `fbx stack create`, `fbx stack start` and `fbx vm start` never
+run provisioning tasks automatically.
 
 A YAML task file defines an ordered list of named provisioning steps. Each step uses one provisioner.
 
@@ -262,6 +271,7 @@ Recursive transfers skip symlinks.
 fbx vm stop dev-one
 fbx vm stop --all
 fbx vm stop -f examples/dev-sandbox/dev-vm.yaml
+fbx stack stop -f examples/dev-sandbox/dev-vm.yaml
 fbx vm delete dev-one
 fbx vm delete --all
 fbx image list
@@ -286,6 +296,14 @@ be combined. Named stop still reports an error if that instance does not exist.
 Stop preserves VM registrations, disks and IP reservations; it does not delete
 images or network definitions. Normal shutdown still cleans up per-launch TAPs,
 mounts and jails.
+
+`fbx stack stop --file FILE` (or `-f FILE`) uses the same file-selected stopping
+behavior as `vm stop -f`: it stops listed running VMs in alphabetical order,
+skips missing or stopped VMs and returns combined errors for other failures.
+It requires at least one VM name in the file and ignores creation settings and
+image/network definitions. VM registrations, disks, IP reservations, images and
+networks are retained. Use `stack start -f FILE` to create missing resources and
+start the listed VMs again.
 
 VM delete removes running or stopped VMs and their disks.
 Network deletion requires that no VM still references the network.

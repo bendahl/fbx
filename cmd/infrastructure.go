@@ -57,7 +57,10 @@ func (ops operations) deleteVMs(ctx context.Context, request manager.Request) er
 
 func newStackCommand(ops operations) *cobra.Command {
 	group := commandGroup("stack", "Manage infrastructure described in a YAML file")
-	group.AddCommand(newStackFileCommand("create", ops), newStackFileCommand("delete", ops))
+	group.AddCommand(
+		newStackFileCommand("create", ops), newStackFileCommand("start", ops),
+		newStackFileCommand("stop", ops), newStackFileCommand("delete", ops),
+	)
 	return group
 }
 
@@ -65,7 +68,14 @@ func newStackFileCommand(action string, ops operations) *cobra.Command {
 	var file string
 	short := "Create infrastructure from a YAML file without starting VMs"
 	long := "Create all named networks, images and VMs in a YAML file. Existing VMs retain their saved settings; matching networks and images are reused. New VMs remain stopped until explicitly started."
-	if action == "delete" {
+	switch action {
+	case "start":
+		short = "Create infrastructure from a YAML file and start its VMs"
+		long = "Create all named networks, images and VMs in a YAML file, then start the listed VMs in alphabetical order using their saved settings. Creation stops at the first failure without starting any VMs. After creation succeeds, startup attempts every listed VM and returns all failures. Provisioning tasks are not run."
+	case "stop":
+		short = "Stop VMs listed in a YAML file without deleting resources"
+		long = "Stop running VMs named in a YAML file in alphabetical order. Missing and already stopped VMs are skipped; other stop failures are collected while remaining VMs are attempted. Creation settings are ignored. VM definitions, disks, IP reservations, images and networks are retained."
+	case "delete":
 		short = "Delete infrastructure listed in a YAML file"
 		long = "Delete listed VMs and their disks, then listed networks and images. Missing resources are ignored. Resources omitted from the file are retained, and networks still referenced by other VMs cannot be deleted."
 	}
@@ -83,13 +93,26 @@ func newStackFileCommand(action string, ops operations) *cobra.Command {
 			if err := config.Load(file, &cfg); err != nil {
 				return err
 			}
+			if action == "stop" {
+				names, err := vmNames(cfg)
+				if err != nil {
+					return err
+				}
+				return ops.stopVMs(cmd, names)
+			}
 			if err := validateResourceNames(cfg); err != nil {
 				return err
 			}
 			if action == "delete" {
 				return ops.deleteFile(cmd, cfg)
 			}
-			return ops.createFile(cmd, cfg)
+			if err := ops.createFile(cmd, cfg); err != nil {
+				return err
+			}
+			if action == "start" {
+				return ops.startVMs(cmd, slices.Sorted(maps.Keys(cfg.VM)), true)
+			}
+			return nil
 		},
 	}
 	command.Flags().StringVarP(&file, "file", "f", "", "YAML infrastructure configuration")

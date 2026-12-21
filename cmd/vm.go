@@ -144,20 +144,7 @@ func newStartCommand(ops operations) *cobra.Command {
 				}
 				slices.Sort(names)
 			}
-			var result error
-			for _, name := range names {
-				v, err := ops.startVM(cmd.Context(), name)
-				if err != nil {
-					err = fmt.Errorf("start %s: %w", name, err)
-					if !fromFile {
-						return err
-					}
-					result = errors.Join(result, err)
-					continue
-				}
-				printVM(cmd, v)
-			}
-			return result
+			return ops.startVMs(cmd, names, fromFile)
 		},
 	}
 	selection.addFlags(command, "start")
@@ -185,31 +172,52 @@ func newStopCommand(ops operations) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			res, err := ops.call(cmd.Context(), manager.Request{Action: "vm-list"})
-			if err != nil {
-				return err
-			}
-			running := make(map[string]bool)
-			for _, v := range res.VMs {
-				if v.Running {
-					running[v.Name] = true
-				}
-			}
-			var result error
-			for _, name := range names {
-				if !running[name] {
-					continue
-				}
-				_, err := ops.call(cmd.Context(), manager.Request{Action: "vm-stop", Name: name})
-				if err != nil && !errors.Is(err, os.ErrNotExist) {
-					result = errors.Join(result, fmt.Errorf("stop %s: %w", name, err))
-				}
-			}
-			return result
+			return ops.stopVMs(cmd, names)
 		},
 	}
 	selection.addFlags(command, "stop")
 	return command
+}
+
+func (ops operations) startVMs(cmd *cobra.Command, names []string, collectErrors bool) error {
+	var result error
+	for _, name := range names {
+		v, err := ops.startVM(cmd.Context(), name)
+		if err != nil {
+			err = fmt.Errorf("start %s: %w", name, err)
+			if !collectErrors {
+				return err
+			}
+			result = errors.Join(result, err)
+			continue
+		}
+		printVM(cmd, v)
+	}
+	return result
+}
+
+func (ops operations) stopVMs(cmd *cobra.Command, names []string) error {
+	res, err := ops.call(cmd.Context(), manager.Request{Action: "vm-list"})
+	if err != nil {
+		return err
+	}
+	running := make(map[string]bool)
+	for _, v := range res.VMs {
+		if v.Running {
+			running[v.Name] = true
+		}
+	}
+	var result error
+	for _, name := range names {
+		if !running[name] {
+			continue
+		}
+		_, err := ops.call(cmd.Context(), manager.Request{Action: "vm-stop", Name: name})
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			result = errors.Join(result, fmt.Errorf("stop %s: %w", name, err))
+		}
+	}
+	return result
 }
 
 func printVM(cmd *cobra.Command, v manager.Instance) {
