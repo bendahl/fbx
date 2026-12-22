@@ -4,15 +4,17 @@
 
 Implement the authorized Firecracker unit tests one function at a time under
 [FBX-010](BACKLOG.md#fbx-010), following the
-[boundary and testability plan](pkg/manager/firecracker_test_plan.md). Step 1
-(`isRunning`) was committed and pushed as `f3e1721`. Step 2 adds `copyBootAsset`
-tests for exact contents, permissions, production size boundaries, destination
-collisions, I/O failures and private partial files. The commented
-`copyBootAssetContent` extraction permits testing the real 512 MiB limit with
-generated input and io.Discard, without large files or allocations. All required
-checks passed with Go 1.27.5; both copy functions have 100% statement coverage.
-Step 2 is ready for commit review. Wait for confirmation before committing and
-pushing it, then continue with `api`.
+[boundary and testability plan](pkg/manager/firecracker_test_plan.md). Steps 1 and
+2 (`isRunning`, `copyBootAsset`) were committed and pushed as `f3e1721` and
+`55b9f37`. Step 3 moves and expands API tests in
+`pkg/manager/firecracker_api_test.go`: real Unix sockets, explicit request
+assertions, status/diagnostic bounds, informational responses, invalid requests
+and cancellation. Commented helpers bound waits and manage server/socket cleanup;
+production code is unchanged. The no-op overlay now fails the request-count
+assertion as intended. All required checks and focused race detection passed
+with Go 1.27.5; `api` has 100% statement coverage. Step 3 is ready for commit
+review. Wait for confirmation before committing and pushing it, then continue
+with `freeIdentity`.
 
 FBX is an experimental early alpha. Tag pushes now publish standalone
 `fbx-linux-amd64` and `fbx-linux-arm64` binaries to the tagged GitHub Release,
@@ -49,7 +51,8 @@ remain deferred under [FBX-012](BACKLOG.md#fbx-012).
 
 | Evidence | Result |
 | --- | --- |
-| Firecracker tests, step 2: `copyBootAsset` | Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Tests cover the real 1-byte/512-MiB inclusive size limits and adjacent values, bounded reads of oversized input, exact content, mode 0444, exclusive creation, symlink preservation, missing parents, reader/writer failures and private partial files. Both copyBootAsset and copyBootAssetContent have 100% statement coverage; manager coverage is 9.5%, overall 39.5%. Tests use temporary files, generated input, io.Discard and a closed pipe, with no external mocks or new dependencies. Full tests and coverage included the existing Unix-socket test outside the sandbox; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. Commit/push awaits confirmation. |
+| Firecracker tests, step 3: `api` | Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused API race detection passed. Real Unix sockets cover exact request count/method/path/JSON/content type, terminal status 101, success endpoints 200/299 and adjacent values, rejection at 300, 199 with and without a final response, diagnostic lengths 0/1/4095/4096/4097, invalid JSON/method/URL, missing sockets, canceled/expired contexts and in-flight cancellation. A temporary no-op overlay failed the request-delivery assertion as expected. API coverage is 100%; manager coverage is 10.5%, overall 39.8%. Full tests and coverage ran outside the sandbox without socket skips; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. Commit/push awaits confirmation. |
+| Firecracker tests, step 2: `copyBootAsset` | Committed and pushed as `55b9f37`. Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Tests cover the real 1-byte/512-MiB inclusive size limits and adjacent values, bounded reads of oversized input, exact content, mode 0444, exclusive creation, symlink preservation, missing parents, reader/writer failures and private partial files. Both copyBootAsset and copyBootAssetContent have 100% statement coverage; manager coverage is 9.5%, overall 39.5%. Tests use temporary files, generated input, io.Discard and a closed pipe, with no external mocks or new dependencies. Full tests and coverage included the existing Unix-socket test outside the sandbox; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Firecracker tests, step 1: `isRunning` | Committed and pushed as `f3e1721`. Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Seven state cases plus an exit-transition/isolation test use only maps and channels. `isRunning` coverage is 100%; manager coverage is 8.4%, overall 39.3%. Full tests and coverage ran outside the sandbox, including the existing Unix-socket test; no host integration checks ran. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Ordered stack taskfiles | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 38.4% overall, 74.7% CLI, 100% configuration. Stack constructors are 100%; provisioning orchestration is 94.7%. Tests cover decoding/default preservation, listed file order across VMs, duplicate paths, absolute/relative paths, both provisioning flows, omitted/empty lists, blank strings, stopping a VM's later files after failure while attempting others, file-specific errors, legacy/scalar/invalid shapes, manager JSON exclusion, phase gating and offline multi-file/example plans. Documentation targets and diff checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; no live host operations were run. |
 | Provisioning tasks YAML key | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 37.3% overall, 72.8% CLI, 100% configuration. Command tests verify task ordering, all provisioner types, become flags, relative host paths, missing/empty/null lists, obsolete/singular keys, unknown fields, wrong types, multiple documents and invalid tasks. All three examples plan offline without a manager or SSH. Documentation link targets and diff checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; live provisioning was not run. |

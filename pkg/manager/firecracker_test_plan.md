@@ -3,9 +3,10 @@
 Tracks the function-by-function work authorized under [FBX-010](../../BACKLOG.md#fbx-010).
 Complete one function, run the required checks, prepare its commit and wait for
 maintainer confirmation before committing and pushing. Continue to the next
-function only after that step. Step 1 was committed and pushed as f3e1721.
-Step 2 is implemented and verified, awaiting commit review; subsequent
-steps are pending. The ACL adapter precedes cleanup tests because cleanup uses it.
+function only after that step. Steps 1 and 2 were committed and pushed as
+f3e1721 and 55b9f37. Step 3 is implemented and verified, awaiting commit
+review; subsequent steps are pending. The ACL adapter precedes cleanup tests
+because cleanup uses it.
 
 Use Go's standard testing tools, real temporary files and channels wherever
 possible. Unit tests must not require root, KVM, systemd or installed Firecracker.
@@ -40,7 +41,7 @@ in a comment. Avoid mutable package-level hooks and new dependencies.
 ## 3. api
 
 - Assert exactly one request, including method, path, decoded JSON and content type.
-- Check success statuses 200, 204 and 299, rejection at 300 and representative
+- Check success statuses 200, 201, 204, 298 and 299, rejection at 300 and representative
   400/500 errors. Exercise the lower rejection branch with terminal status 101
   and explicit connection closure.
 - Informational status 199 followed by 200 succeeds; 199 followed by connection
@@ -48,11 +49,17 @@ in a comment. Avoid mutable package-level hooks and new dependencies.
   FBX's status comparison because the HTTP transport waits for a final response.
 - Diagnostic body lengths 0, 1, 4095, 4096 and 4097 verify complete shorter bodies
   and truncation at 4096 bytes. Preserve endpoint and status in every HTTP error.
-- Invalid JSON input or request construction fails before any request arrives.
-- Missing sockets, pre-canceled contexts and cancellation during a blocked request
-  return errors. Synchronize with channels and bound calls to prevent hangs.
+- Unsupported JSON input, invalid methods and invalid URLs fail before any
+  request arrives. Missing sockets, pre-canceled/expired contexts and cancellation
+  during a blocked request return errors. Synchronize with channels and bound
+  calls to prevent hangs.
 - Retain a real temporary Unix socket; no transport mock is needed. Record any
   permission-based skip when the execution sandbox disallows sockets.
+- Keep API tests in firecracker_api_test.go. Commented helpers manage short
+  socket paths, server cleanup, independent request counts and bounded contexts.
+- A temporary source overlay making api return nil without sending anything
+  failed the request-delivery assertion, checking the earlier false positive.
+- Required checks and focused race detection passed; api statement coverage is 100%.
 
 ## 4. freeIdentity
 
