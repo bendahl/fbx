@@ -31,6 +31,13 @@ type process struct {
 	identity           string
 }
 
+// identityLookups keeps account queries local to each server so allocation tests
+// need no host accounts or mutable global hooks. Nil functions default to os/user.
+type identityLookups struct {
+	user  func(string) (*user.User, error)
+	group func(string) (*user.Group, error)
+}
+
 func (s *server) isRunning(key string) bool {
 	p := s.running[key]
 	if p == nil {
@@ -322,6 +329,13 @@ func (s *server) stop(key string) error {
 	return p.close()
 }
 func (s *server) freeIdentity() (string, error) {
+	lookups := s.identities
+	if lookups.user == nil {
+		lookups.user = user.LookupId
+	}
+	if lookups.group == nil {
+		lookups.group = user.LookupGroupId
+	}
 	for i := 60000; i < 65000; i++ {
 		id := strconv.Itoa(i)
 		busy := false
@@ -334,8 +348,8 @@ func (s *server) freeIdentity() (string, error) {
 		if busy {
 			continue
 		}
-		_, uerr := user.LookupId(id)
-		_, gerr := user.LookupGroupId(id)
+		_, uerr := lookups.user(id)
+		_, gerr := lookups.group(id)
 		var u user.UnknownUserIdError
 		var g user.UnknownGroupIdError
 		if errors.As(uerr, &u) && errors.As(gerr, &g) {

@@ -283,7 +283,9 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
 - **Jail isolation.** The manager checks asset ownership and file type,
   copies boot assets into the private jail with mode `0444` and bind-mounts
   the disk with a temporary ACL. The jailer drops to a free UID/GID pair
-  from 60000–64999.
+  from 60000–64999. Identity selection accepts per-server user/group lookup
+  functions, defaulting to `os/user`; unit tests replace only these queries
+  without relying on host accounts or mutable global hooks.
 - **Guest access.** Cloud-init enables public-key SSH on TCP 22. The seed
   contains a supplied bcrypt hash or one generated at cost 10. The CLI prints
   generated passwords once. The password field is excluded from manager JSON.

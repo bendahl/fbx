@@ -3,10 +3,10 @@
 Tracks the function-by-function work authorized under [FBX-010](../../BACKLOG.md#fbx-010).
 Complete one function, run the required checks, prepare its commit and wait for
 maintainer confirmation before committing and pushing. Continue to the next
-function only after that step. Steps 1 and 2 were committed and pushed as
-f3e1721 and 55b9f37. Step 3 is implemented and verified, awaiting commit
-review; subsequent steps are pending. The ACL adapter precedes cleanup tests
-because cleanup uses it.
+function only after that step. Steps 1 through 3 were committed and pushed as
+f3e1721, 55b9f37 and 2ceb2a7. Step 4 is implemented and verified, awaiting
+commit review; subsequent steps are pending. The ACL adapter precedes cleanup
+tests because cleanup uses it.
 
 Use Go's standard testing tools, real temporary files and channels wherever
 possible. Unit tests must not require root, KVM, systemd or installed Firecracker.
@@ -72,6 +72,12 @@ in a comment. Avoid mutable package-level hooks and new dependencies.
 - Unexpected lookup errors must not make a candidate available. The current
   behavior skips such candidates rather than returning their lookup error.
 - Inject only user/group lookups; use real maps and the production range.
+- The commented identityLookups seam is owned by each server. Nil functions
+  resolve to os/user on a local copy; no global overrides or host account setup.
+- Accept wrapped typed absence errors; reject generic missing-file errors and
+  user/group error-type mismatches. Test default and injected dependencies with
+  all identities tracked, without querying any account database.
+- Required checks passed; freeIdentity statement coverage is 100%.
 
 ## 5. acl
 

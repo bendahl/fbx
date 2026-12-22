@@ -29,7 +29,8 @@ type state struct {
 type server struct {
 	sync.Mutex
 	state
-	running map[string]*process
+	running    map[string]*process
+	identities identityLookups
 }
 type peerKey struct{}
 
