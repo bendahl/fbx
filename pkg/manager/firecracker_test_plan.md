@@ -3,9 +3,9 @@
 Tracks the function-by-function work authorized under [FBX-010](../../BACKLOG.md#fbx-010).
 Complete one function, run the required checks, prepare its commit and wait for
 maintainer confirmation before committing and pushing. Continue to the next
-function only after that step. Steps 1 through 5 were committed and pushed as
-f3e1721, 55b9f37, 2ceb2a7, 6d85ae1 and c95e220. Step 6 is implemented and
-verified, awaiting commit review; subsequent steps are pending.
+function only after that step. Steps 1 through 6 were committed and pushed as
+f3e1721, 55b9f37, 2ceb2a7, 6d85ae1, c95e220 and c7ed727. Step 7 is implemented
+and verified, awaiting commit review; startup remains pending.
 
 Use Go's standard testing tools, real temporary files and channels wherever
 possible. Unit tests must not require root, KVM, systemd or installed Firecracker.
@@ -143,6 +143,20 @@ in a comment. Avoid mutable package-level hooks and new dependencies.
   failures and verify current removal of the running entry before cleanup finishes.
 - Use maps, channels and temporary directories; inject API, privileged operations
   and waits as needed. Do not assume a seven-second total shutdown limit.
+- stopOperations in stop.go keeps per-server requests, cleanup and commands
+  explicit; internal sysfs/jail roots default to the existing host paths. Alias
+  reads and normal jail deletion stay real, without a filesystem abstraction.
+- Virtual-time cases check the request context just before/at two seconds and
+  cleanup entry just before/at the five-second grace boundary. A timed-out request
+  is followed by the full grace period; these observations are not a total timeout.
+- Real alias fixtures cover whitespace, empty/wrong owners, missing alias files
+  and directory read failures independently of root permissions. Retry failed
+  stale-TAP deletion and repeat cleanup after resources are absent.
+- A real Unix-socket case exercises the default API and process.close together;
+  privileged process cleanup effects still use the previously tested fixture.
+- Required checks and focused race detection passed; stop and its defaults have
+  100% statement coverage. Registry/disk retention and pre-cleanup removal of the
+  running entry are explicitly checked, including cleanup failures.
 
 ## 8. start
 

@@ -5,17 +5,17 @@
 Implement the authorized Firecracker unit tests one function at a time under
 [FBX-010](BACKLOG.md#fbx-010), following the
 [boundary and testability plan](pkg/manager/firecracker_test_plan.md). Steps 1
-through 5 were committed and pushed as `f3e1721`, `55b9f37`, `2ceb2a7`, `6d85ae1`
-and `c95e220`. Step 6 adds `close` tests in
-`pkg/manager/firecracker_close_test.go` and the commented per-process cleanup
-boundaries in `pkg/manager/cleanup.go`. Tests use real temporary files and an
-owned child to verify killing/waiting, resource ordering/ownership, partial
-acquisition, unmount policy and combined errors. Standard-library synctest checks
-the five-second TAP deadline without real sleeps. Unexpected unmount errors
-still leave later cleanup unattempted. All required checks and focused race
-detection passed with Go 1.27.5; `close` and its cleanup defaults have 100%
-statement coverage. Step 6 is ready for commit review. Wait for confirmation
-before committing and pushing it, then continue with `stop`.
+through 6 were committed and pushed as `f3e1721`, `55b9f37`, `2ceb2a7`, `6d85ae1`,
+`c95e220` and `c7ed727`. Step 7 adds `stop` tests in
+`pkg/manager/firecracker_stop_test.go` and commented per-server boundaries in
+`pkg/manager/stop.go`. Tests cover shutdown requests, request/grace/stale-TAP
+deadlines with virtual time, cleanup failures, stale ownership and read failures,
+resource retention and retries. Alias files and jails are real temporary files;
+one case combines the native API and process cleanup over a Unix socket. Running
+entries are still removed before cleanup, including on failure. All required
+checks and focused race detection passed with Go 1.27.5; `stop` and its defaults
+have 100% statement coverage. Step 7 is ready for commit review. Wait for
+confirmation before committing and pushing it, then continue with `start`.
 
 FBX is an experimental early alpha. Tag pushes now publish standalone
 `fbx-linux-amd64` and `fbx-linux-arm64` binaries to the tagged GitHub Release,
@@ -52,7 +52,8 @@ remain deferred under [FBX-012](BACKLOG.md#fbx-012).
 
 | Evidence | Result |
 | --- | --- |
-| Firecracker tests, step 6: `close` | Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused cleanup race detection passed. Real temporary files and an owned child verify SIGKILL, waiting for completion before resource cleanup, ordering/ownership, persistent disk retention, unrelated-resource protection, partial acquisition, missing resources, accepted/wrapped EINVAL/ENOENT and early return on unexpected unmount failures. Tests preserve multiple cleanup errors and check five-second TAP expiration with virtual time plus cancellation after command completion. `close` and cleanup.withDefaults have 100% statement coverage; manager coverage is 22.5%, overall 42.6%. Full tests and coverage ran outside the sandbox without API socket skips; no host mounts, TAPs or ACLs were changed and host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. Commit/push awaits confirmation. |
+| Firecracker tests, step 7: `stop` | Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused shutdown race detection passed. Virtual-time cases cover request expiration at two seconds, exits before/at the five-second grace deadline, grace expiration, API failures and five-second stale-TAP command expiration. Real alias files cover ownership/read failures, missing resources, cleanup errors and retries; independent registry snapshots and marker files verify retention and isolation. A real Unix-socket case combines native API and process cleanup. `stop` and stop.withDefaults have 100% statement coverage; manager coverage is 28.4%, overall 44.0%. Full tests and coverage ran outside the sandbox without socket skips; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. Commit/push awaits confirmation. |
+| Firecracker tests, step 6: `close` | Committed and pushed as `c7ed727`. Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused cleanup race detection passed. Real temporary files and an owned child verify SIGKILL, waiting for completion before resource cleanup, ordering/ownership, persistent disk retention, unrelated-resource protection, partial acquisition, missing resources, accepted/wrapped EINVAL/ENOENT and early return on unexpected unmount failures. Tests preserve multiple cleanup errors and check five-second TAP expiration with virtual time plus cancellation after command completion. `close` and cleanup.withDefaults have 100% statement coverage; manager coverage is 22.5%, overall 42.6%. Full tests and coverage ran outside the sandbox without API socket skips; no host mounts, TAPs or ACLs were changed and host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Firecracker tests, step 5: `acl` | Committed and pushed as `c95e220`. Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Tests cover grant/removal arguments for 60000/64999, exact inherited-file forwarding, missing tools without execution, resolver/command errors, actual descriptor 3 in a child test process, exit status 7, stdout/stderr, closed disks, native defaults, cancellation and missing executables. `acl`, withDefaults and runProcessCommand have 100% statement coverage; manager coverage is 17.2%, overall 41.3%. No setfacl invocation or real ACL changes occur. Full tests and coverage ran outside the sandbox without API socket skips; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Firecracker tests, step 4: `freeIdentity` | Committed and pushed as `6d85ae1`. Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Deterministic lookups cover first/second/penultimate/last candidates, exclusion of 59999/65000, exhaustion of all 5000 identities, existing users/groups, wrapped typed absence, generic/wrong-type errors, unexpected lookup failures and tracked running/exited processes. Fully tracked pools exercise default/injected dependencies without account queries. `freeIdentity` coverage is 100%; manager coverage is 14.4%, overall 40.7%. Full tests and coverage ran outside the sandbox without API socket skips; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Firecracker tests, step 3: `api` | Committed and pushed as `2ceb2a7`. Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused API race detection passed. Real Unix sockets cover exact request count/method/path/JSON/content type, terminal status 101, success endpoints 200/299 and adjacent values, rejection at 300, 199 with and without a final response, diagnostic lengths 0/1/4095/4096/4097, invalid JSON/method/URL, missing sockets, canceled/expired contexts and in-flight cancellation. A temporary no-op overlay failed the request-delivery assertion as expected. API coverage is 100%; manager coverage is 10.5%, overall 39.8%. Full tests and coverage ran outside the sandbox without socket skips; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. |

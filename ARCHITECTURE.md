@@ -317,6 +317,11 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   global test hooks. Tests use real files and an owned child process while
   replacing privileged effects. Unexpected unmount errors still stop cleanup
   before ACL removal, disk closure and jail deletion; this policy is unchanged.
+- **Shutdown tests.** `pkg/manager/stop.go` supplies per-server API, cleanup and
+  command dependencies plus internal sysfs/jail roots. Native defaults preserve
+  the existing host paths; temporary directories let tests read real aliases and
+  remove real fixture jails. Shutdown still removes the running entry before
+  process cleanup and retains VM definitions, disks and shared networks.
 - **Concurrency.** The CLI locks starts by VM name. The manager serializes
   requests with a mutex and publishes registry updates by renaming a temporary
   `.state-*` file. Live status comes from supervised processes.

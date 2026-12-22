@@ -298,28 +298,29 @@ func (p *process) close() error {
 	return errors.Join(result, cleanup.removeAll(p.stage))
 }
 func (s *server) stop(key string) error {
+	operations := s.stopping.withDefaults()
 	p := s.running[key]
 	if p == nil {
 		if v, ok := s.VMs[key]; ok {
 			tap := "tap" + v.ID
-			if linkExists(tap) {
-				b, err := os.ReadFile("/sys/class/net/" + tap + "/ifalias")
+			if _, err := os.Stat(filepath.Join(operations.sysfsRoot, tap)); err == nil {
+				b, err := os.ReadFile(filepath.Join(operations.sysfsRoot, tap, "ifalias"))
 				if err != nil || strings.TrimSpace(string(b)) != "fbx:"+v.ID {
 					return errors.New("TAP name belongs to an unmanaged interface")
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				if _, err = tool(ctx, "ip", "link", "del", tap); err != nil {
+				if _, err = operations.tool(ctx, "ip", "link", "del", tap); err != nil {
 					return err
 				}
 			}
-			return os.RemoveAll(filepath.Join("/var/lib/fbx/jails", v.ID))
+			return operations.removeAll(filepath.Join(operations.jailBase, v.ID))
 		}
 		return nil
 	}
 	if s.isRunning(key) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = api(ctx, p.socket, http.MethodPut, "/actions", map[string]string{"action_type": "SendCtrlAltDel"})
+		_ = operations.api(ctx, p.socket, http.MethodPut, "/actions", map[string]string{"action_type": "SendCtrlAltDel"})
 		cancel()
 		select {
 		case <-p.done:
@@ -327,7 +328,7 @@ func (s *server) stop(key string) error {
 		}
 	}
 	delete(s.running, key)
-	return p.close()
+	return operations.close(p)
 }
 func (s *server) freeIdentity() (string, error) {
 	lookups := s.identities

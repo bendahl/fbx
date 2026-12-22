@@ -52,10 +52,10 @@ the [test plan](pkg/manager/firecracker_test_plan.md), including numeric boundar
 state transitions and partial cleanup. Implement one function, verify it, prepare
 its commit and wait for confirmation before committing and pushing; then proceed
 to the next function. Comment helpers to explain their purpose. Steps 1 through
-5 (`isRunning`, `copyBootAsset`, `api`, `freeIdentity`, `acl`) were committed and
-pushed as `f3e1721`, `55b9f37`, `2ceb2a7`, `6d85ae1` and `c95e220`. Step 6
-(`close`) is implemented and verified, awaiting commit confirmation; later
-functions are pending.
+6 (`isRunning`, `copyBootAsset`, `api`, `freeIdentity`, `acl`, `close`) were
+committed and pushed as `f3e1721`, `55b9f37`, `2ceb2a7`, `6d85ae1`, `c95e220`
+and `c7ed727`. Step 7 (`stop`) is implemented and verified, awaiting commit
+confirmation; startup remains pending.
 
 The initial public-preview review measured 26.4% overall statement coverage and 7.3%
 for `pkg/manager`. Image operations, VM orchestration and the SSH client had
