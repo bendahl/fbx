@@ -3,9 +3,9 @@
 Tracks the function-by-function work authorized under [FBX-010](../../BACKLOG.md#fbx-010).
 Complete one function, run the required checks, prepare its commit and wait for
 maintainer confirmation before committing and pushing. Continue to the next
-function only after that step. Steps 1 through 6 were committed and pushed as
-f3e1721, 55b9f37, 2ceb2a7, 6d85ae1, c95e220 and c7ed727. Step 7 is implemented
-and verified, awaiting commit review; startup remains pending.
+function only after that step. Steps 1 through 7 were committed and pushed as
+f3e1721, 55b9f37, 2ceb2a7, 6d85ae1, c95e220, c7ed727 and 5da925f. Step 8 is
+implemented, verified and approved for commit and push. It completes the agreed list.
 
 Use Go's standard testing tools, real temporary files and channels wherever
 possible. Unit tests must not require root, KVM, systemd or installed Firecracker.
@@ -187,6 +187,31 @@ in a comment. Avoid mutable package-level hooks and new dependencies.
   registration and cleanup of owned resources. Preserve original and cleanup errors.
 - Process exit triggers cleanup; an older process's exit must not clean up a
   replacement registered under the same key. Synchronize watcher tests explicitly.
+- startOperations in start.go keeps host effects and internal jail/release paths
+  local to the server. Asset validation, jailer arguments, native launch,
+  readiness, API configuration and exit supervision have commented extractions.
+  Tests keep filesystem operations real and substitute only host dependencies;
+  native launch reexecutes an owned Go test child. No new dependencies are needed.
+- Virtual-time tests check readiness at zero, before/after the 50 ms poll and
+  the last poll before expiry; startup expires at 25 seconds or a shorter parent
+  deadline. Configuration remains live immediately before expiry and times out
+  at expiry, including during the final boot action. Concurrent exit/cancellation
+  may return either diagnostic without registering the failed process.
+- The pre-existing asset logic follows in-root symlinks despite O_NOFOLLOW.
+  Tests characterize acceptance plus target ownership validation, while an
+  escaping symlink is rejected. This differs from the original expectation of
+  rejecting all symlinks; policy review is separate [FBX-014](../../BACKLOG.md#fbx-014).
+- Injected failures cover previous cleanup, bridge/account lookup, ACLs, mount,
+  each TAP command, launch and all six API requests. Temporary files additionally
+  cover missing home/assets/release, exhausted identities, invalid boot size,
+  jail collisions, invalid disk/console targets and early-exit diagnostics.
+  Assertions check ownership handoff, descriptor closure, file/state retention,
+  no later requests and preservation of original plus rollback errors.
+- Required checks and focused race detection passed. start has 98.7% statement
+  coverage; startup helpers have 100%. The unforced branch is failure to create
+  the inner jail directory after exclusive stage creation. No broad filesystem
+  mock was added to force this or rare close errors. Manager coverage is 49.7%,
+  overall 49.6%; real jailer/mount/network interoperability remains a host check.
 
 ## Verification for each step
 

@@ -83,13 +83,14 @@ func (s *server) start(ctx context.Context, key string, v Instance) (err error) 
 	if err := s.stop(key); err != nil {
 		return err
 	}
+	operations := s.starting.withDefaults()
 	n := s.Networks[ownKey(v.UID, v.Spec.Network)]
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	if err := ensureBridge(ctx, n); err != nil {
+	if err := operations.ensureBridge(ctx, n); err != nil {
 		return err
 	}
-	account, err := user.LookupId(strconv.Itoa(v.UID))
+	account, err := operations.lookupUser(strconv.Itoa(v.UID))
 	if err != nil {
 		return err
 	}
@@ -99,23 +100,11 @@ func (s *server) start(ctx context.Context, key string, v Instance) (err error) 
 	}
 	defer root.Close()
 	assets := filepath.Join(".local/share/fcimages/vms", v.ID)
-	open := func(name string, flags int) (*os.File, error) {
-		f, err := root.OpenFile(filepath.Join(assets, name), flags|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-		if err != nil {
-			return nil, err
-		}
-		st, err := f.Stat()
-		if err != nil || !st.Mode().IsRegular() || int(st.Sys().(*syscall.Stat_t).Uid) != v.UID || st.Sys().(*syscall.Stat_t).Nlink != 1 {
-			f.Close()
-			return nil, fmt.Errorf("unsafe VM asset %s", name)
-		}
-		return f, nil
-	}
 	identity, err := s.freeIdentity()
 	if err != nil {
 		return err
 	}
-	p := &process{stage: filepath.Join("/var/lib/fbx/jails", v.ID), tap: "tap" + v.ID, identity: identity}
+	p := &process{stage: filepath.Join(operations.jailBase, v.ID), tap: "tap" + v.ID, identity: identity, commands: operations.commands}
 	if err = os.MkdirAll(filepath.Dir(p.stage), 0700); err != nil {
 		return err
 	}
@@ -124,7 +113,7 @@ func (s *server) start(ctx context.Context, key string, v Instance) (err error) 
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, p.close())
+			err = errors.Join(err, operations.close(p))
 		}
 	}()
 	jailed := filepath.Join(p.stage, "firecracker", v.ID, "root")
@@ -133,7 +122,7 @@ func (s *server) start(ctx context.Context, key string, v Instance) (err error) 
 	}
 	p.socket = filepath.Join(jailed, "api.sock")
 	for _, name := range []string{"kernel", "seed.iso", "initrd"} {
-		src, err := open(name, os.O_RDONLY)
+		src, err := openVMAsset(root, assets, name, os.O_RDONLY, v.UID)
 		if err != nil {
 			return err
 		}
@@ -142,7 +131,7 @@ func (s *server) start(ctx context.Context, key string, v Instance) (err error) 
 			return err
 		}
 	}
-	p.disk, err = open("rootfs.ext4", os.O_RDWR)
+	p.disk, err = openVMAsset(root, assets, "rootfs.ext4", os.O_RDWR, v.UID)
 	if err != nil {
 		return err
 	}
@@ -153,20 +142,20 @@ func (s *server) start(ctx context.Context, key string, v Instance) (err error) 
 	if err = os.WriteFile(target, nil, 0600); err != nil {
 		return err
 	}
-	if err = syscall.Mount(fmt.Sprintf("/proc/self/fd/%d", p.disk.Fd()), target, "", syscall.MS_BIND, ""); err != nil {
+	if err = operations.mount(fmt.Sprintf("/proc/self/fd/%d", p.disk.Fd()), target, "", syscall.MS_BIND, ""); err != nil {
 		return err
 	}
-	if linkExists(p.tap) {
+	if operations.linkExists(p.tap) {
 		return errors.New("TAP name already exists")
 	}
-	if _, err = tool(ctx, "ip", "tuntap", "add", "dev", p.tap, "mode", "tap", "user", identity, "group", identity, "vnet_hdr"); err != nil {
+	if _, err = operations.tool(ctx, "ip", "tuntap", "add", "dev", p.tap, "mode", "tap", "user", identity, "group", identity, "vnet_hdr"); err != nil {
 		return err
 	}
 	p.tapOwned = true
-	if _, err = tool(ctx, "ip", "link", "set", "dev", p.tap, "alias", "fbx:"+v.ID); err != nil {
+	if _, err = operations.tool(ctx, "ip", "link", "set", "dev", p.tap, "alias", "fbx:"+v.ID); err != nil {
 		return err
 	}
-	if _, err = tool(ctx, "ip", "link", "set", p.tap, "master", n.Bridge, "up"); err != nil {
+	if _, err = operations.tool(ctx, "ip", "link", "set", p.tap, "master", n.Bridge, "up"); err != nil {
 		return err
 	}
 	log, err := os.OpenFile(filepath.Join(p.stage, "console.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
@@ -174,59 +163,21 @@ func (s *server) start(ctx context.Context, key string, v Instance) (err error) 
 		return err
 	}
 	defer log.Close()
-	releaseDir, err := filepath.EvalSymlinks(filepath.Join(release.InstallDir, "current"))
+	releaseDir, err := filepath.EvalSymlinks(operations.releaseCurrent)
 	if err != nil {
 		return err
 	}
-	p.cmd = exec.Command(filepath.Join(releaseDir, "jailer"), "--id", v.ID, "--exec-file", filepath.Join(releaseDir, "firecracker"), "--uid", identity, "--gid", identity, "--chroot-base-dir", p.stage, "--cgroup-version", "2", "--", "--api-sock", "/api.sock", "--enable-pci")
-	p.cmd.Stdout, p.cmd.Stderr = log, log
-	if err = p.cmd.Start(); err != nil {
+	if err = operations.launch(p, jailerCommand(releaseDir, v.ID, p), log); err != nil {
 		return err
 	}
-	p.done = make(chan struct{})
-	go func() { _ = p.cmd.Wait(); close(p.done) }()
-	for {
-		if _, err = os.Stat(p.socket); err == nil {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-p.done:
-			b, _ := os.ReadFile(log.Name())
-			return fmt.Errorf("jailer exited before creating Firecracker API socket: %s", b)
-		case <-time.After(50 * time.Millisecond):
-		}
+	if err = waitForAPISocket(ctx, p, log.Name()); err != nil {
+		return err
 	}
-	console := "ttyS0"
-	if release.IsARM() {
-		console = "ttyAMA0"
-	}
-	steps := []struct {
-		path string
-		body any
-	}{
-		{"/machine-config", map[string]int{"vcpu_count": v.Spec.CPU, "mem_size_mib": v.Spec.Mem}},
-		{"/boot-source", map[string]string{"kernel_image_path": "/kernel", "initrd_path": "/initrd", "boot_args": "console=" + console + " reboot=k panic=1 rootfstype=ext4 rootwait"}},
-		{"/drives/rootfs", map[string]any{"drive_id": "rootfs", "path_on_host": "/rootfs.ext4", "is_root_device": true, "is_read_only": false}},
-		{"/drives/seed", map[string]any{"drive_id": "seed", "path_on_host": "/seed.iso", "is_root_device": false, "is_read_only": true}},
-		{"/network-interfaces/eth0", map[string]string{"iface_id": "eth0", "host_dev_name": p.tap, "guest_mac": v.MAC}},
-		{"/actions", map[string]string{"action_type": "InstanceStart"}},
-	}
-	for _, step := range steps {
-		if err = api(ctx, p.socket, http.MethodPut, step.path, step.body); err != nil {
-			return err
-		}
+	if err = p.configureFirecracker(ctx, v, release.IsARM(), operations.api); err != nil {
+		return err
 	}
 	s.running[key] = p
-	go func() {
-		<-p.done
-		s.Lock()
-		defer s.Unlock()
-		if s.running[key] == p {
-			_ = s.stop(key)
-		}
-	}()
+	go s.watchProcess(key, p)
 	return nil
 }
 

@@ -32,6 +32,7 @@ type server struct {
 	running    map[string]*process
 	identities identityLookups
 	stopping   stopOperations
+	starting   startOperations
 }
 type peerKey struct{}
 

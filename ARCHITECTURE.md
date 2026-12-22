@@ -286,6 +286,10 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   from 60000–64999. Identity selection accepts per-server user/group lookup
   functions, defaulting to `os/user`; unit tests replace only these queries
   without relying on host accounts or mutable global hooks.
+  Asset opening through `os.Root` confines access to the user's home and checks
+  regular-file type, ownership and a single hard link on the opened descriptor.
+  In-root symlinks are currently followed despite `O_NOFOLLOW`; review of that
+  policy is tracked in [FBX-014](BACKLOG.md#fbx-014).
 - **Guest access.** Cloud-init enables public-key SSH on TCP 22. The seed
   contains a supplied bcrypt hash or one generated at cost 10. The CLI prints
   generated passwords once. The password field is excluded from manager JSON.
@@ -322,6 +326,14 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   the existing host paths; temporary directories let tests read real aliases and
   remove real fixture jails. Shutdown still removes the running entry before
   process cleanup and retains VM definitions, disks and shared networks.
+- **Startup tests.** `pkg/manager/start.go` supplies per-server account lookup,
+  bridge, mount, network command, launch, API and rollback dependencies, plus
+  internal jail/release paths. Defaults retain native operations and host paths.
+  Asset opening/validation, jailer arguments, process supervision, socket
+  readiness and the six configuration requests have focused helpers. Tests keep
+  files and descriptor checks real, reexecute an owned child for native launch,
+  and use `testing/synctest` for the existing 50 ms polling and 25-second context
+  budget. No production timer or startup policy changes are introduced.
 - **Concurrency.** The CLI locks starts by VM name. The manager serializes
   requests with a mutex and publishes registry updates by renaming a temporary
   `.state-*` file. Live status comes from supervised processes.

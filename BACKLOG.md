@@ -44,18 +44,14 @@ A single mutex covers dispatch, including potentially slow VM starts and stops. 
 
 ### FBX-010
 
-**Expand lifecycle and privileged-manager tests** · In progress for Firecracker unit tests; other expansion remains Idea
+**Expand lifecycle and privileged-manager tests** · Idea
 
-The maintainer authorized function-by-function tests for `pkg/manager/firecracker.go`
-and small extractions with narrow dependency injection where necessary. Follow
-the [test plan](pkg/manager/firecracker_test_plan.md), including numeric boundaries,
-state transitions and partial cleanup. Implement one function, verify it, prepare
-its commit and wait for confirmation before committing and pushing; then proceed
-to the next function. Comment helpers to explain their purpose. Steps 1 through
-6 (`isRunning`, `copyBootAsset`, `api`, `freeIdentity`, `acl`, `close`) were
-committed and pushed as `f3e1721`, `55b9f37`, `2ceb2a7`, `6d85ae1`, `c95e220`
-and `c7ed727`. Step 7 (`stop`) is implemented and verified, awaiting commit
-confirmation; startup remains pending.
+The authorized eight-function Firecracker unit-test sequence is complete.
+See the [test plan](pkg/manager/firecracker_test_plan.md) and
+[verification evidence](STATE.md#verification). Startup has 98.7% statement
+coverage and its extracted helpers have 100%; full checks and focused race
+detection passed. Other manager and client testing remains proposed work and
+requires separate authorization.
 
 The initial public-preview review measured 26.4% overall statement coverage and 7.3%
 for `pkg/manager`. Image operations, VM orchestration and the SSH client had
@@ -63,6 +59,20 @@ for `pkg/manager`. Image operations, VM orchestration and the SSH client had
 persistence failures, partial-start cleanup and retry behavior when further
 test work is authorized. See `pkg/manager`, `pkg/images`,
 `pkg/virtualmachine` and `pkg/sshclient`.
+
+### FBX-014
+
+**Review VM asset symlink policy** · Idea
+
+Startup unit tests found that `os.Root.OpenFile` follows symlinks whose targets
+remain inside the user's home even when passed `O_NOFOLLOW`. This predates the
+startup extractions. Opened targets still require matching ownership, regular
+file type and exactly one hard link; paths outside the home are rejected.
+`pkg/manager/assets_test.go` characterizes that behavior. Decide whether in-root
+symlinks should be accepted or rejected before changing the implementation. If
+rejection is required, use a race-safe approach that preserves confinement and
+descriptor validation; a separate path check before opening is insufficient.
+No policy change is authorized by the current testing task.
 
 ## Features under consideration
 
