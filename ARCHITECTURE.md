@@ -312,6 +312,11 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   binary directories; execution collects combined diagnostics and explicitly
   inherits the open disk as child descriptor 3. Tests use recording functions or
   reexecute the Go test binary without running host utilities or changing ACLs.
+- **Process cleanup.** `pkg/manager/cleanup.go` supplies per-process boundaries
+  for TAP lookup/deletion, unmount and jail removal, with native defaults and no
+  global test hooks. Tests use real files and an owned child process while
+  replacing privileged effects. Unexpected unmount errors still stop cleanup
+  before ACL removal, disk closure and jail deletion; this policy is unchanged.
 - **Concurrency.** The CLI locks starts by VM name. The manager serializes
   requests with a mutex and publishes registry updates by renaming a temporary
   `.state-*` file. Live status comes from supervised processes.

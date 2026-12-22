@@ -29,6 +29,7 @@ type process struct {
 	tapOwned           bool
 	identity           string
 	commands           processCommands
+	cleanup            processCleanup
 }
 
 // identityLookups keeps account queries local to each server so allocation tests
@@ -270,6 +271,7 @@ func (p *process) acl(args ...string) error {
 	return nil
 }
 func (p *process) close() error {
+	cleanup := p.cleanup.withDefaults()
 	if p.done != nil {
 		select {
 		case <-p.done:
@@ -281,19 +283,19 @@ func (p *process) close() error {
 	var result error
 	if p.tapOwned {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if linkExists(p.tap) {
-			_, result = tool(ctx, "ip", "link", "del", p.tap)
+		if cleanup.linkExists(p.tap) {
+			_, result = cleanup.tool(ctx, "ip", "link", "del", p.tap)
 		}
 		cancel()
 	}
 	target := filepath.Join(p.stage, "firecracker", filepath.Base(p.stage), "root", "rootfs.ext4")
-	if err := syscall.Unmount(target, syscall.MNT_DETACH); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOENT) {
+	if err := cleanup.unmount(target, syscall.MNT_DETACH); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOENT) {
 		return errors.Join(result, err)
 	}
 	if p.disk != nil {
 		result = errors.Join(result, p.acl("-x", "u:"+p.identity), p.disk.Close())
 	}
-	return errors.Join(result, os.RemoveAll(p.stage))
+	return errors.Join(result, cleanup.removeAll(p.stage))
 }
 func (s *server) stop(key string) error {
 	p := s.running[key]

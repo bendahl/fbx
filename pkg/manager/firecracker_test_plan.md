@@ -3,10 +3,9 @@
 Tracks the function-by-function work authorized under [FBX-010](../../BACKLOG.md#fbx-010).
 Complete one function, run the required checks, prepare its commit and wait for
 maintainer confirmation before committing and pushing. Continue to the next
-function only after that step. Steps 1 through 4 were committed and pushed as
-f3e1721, 55b9f37, 2ceb2a7 and 6d85ae1. Step 5 is implemented and verified,
-awaiting commit review; subsequent steps are pending. The ACL adapter
-precedes cleanup tests because cleanup uses it.
+function only after that step. Steps 1 through 5 were committed and pushed as
+f3e1721, 55b9f37, 2ceb2a7, 6d85ae1 and c95e220. Step 6 is implemented and
+verified, awaiting commit review; subsequent steps are pending.
 
 Use Go's standard testing tools, real temporary files and channels wherever
 possible. Unit tests must not require root, KVM, systemd or installed Firecracker.
@@ -118,6 +117,16 @@ in a comment. Avoid mutable package-level hooks and new dependencies.
   do not assume an upper bound on the whole cleanup operation.
 - Use real temporary directories/files, injecting only privileged effects and
   process control. Keep the shared network outside per-VM cleanup.
+- processCleanup in cleanup.go injects only TAP lookup/commands, unmount and jail
+  deletion, with native defaults. Deletion is normally real and replaced only
+  for deterministic failure tests; file closure and process killing stay native.
+- An owned child process verifies SIGKILL and that resource cleanup waits for
+  the completion channel. Fixture cleanup also waits for its goroutines on failure.
+- Use standard-library testing/synctest to verify the TAP context immediately
+  before and at five seconds without wall-clock sleeps. Normal command completion
+  cancels its context. No production timer or timeout policy is changed.
+- Required checks and focused race detection passed; close and its cleanup
+  defaults have 100% statement coverage. No host mounts, TAPs or ACLs are changed.
 
 ## 7. stop
 
