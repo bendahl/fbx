@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 )
 
 func TestIsRunning(t *testing.T) {
@@ -82,18 +84,199 @@ func TestFirecrackerAPIOverUnixSocket(t *testing.T) {
 	}
 }
 
-func TestCopyBootAssetIsReadableByJailIdentity(t *testing.T) {
+func TestCopyBootAssetCopiesContentAndSetsPermissions(t *testing.T) {
 	for _, name := range []string{"kernel", "seed.iso", "initrd"} {
-		path := filepath.Join(t.TempDir(), name)
-		if err := copyBootAsset(path, strings.NewReader("boot asset")); err != nil {
-			t.Fatal(err)
-		}
-		st, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := st.Mode().Perm(); got != 0444 {
-			t.Fatalf("%s permissions = %04o; want 0444", name, got)
-		}
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), name)
+			const content = "boot asset\x00\n"
+			if err := copyBootAsset(path, strings.NewReader(content)); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != content {
+				t.Fatalf("copied content = %q; want %q", data, content)
+			}
+			st, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := st.Mode().Perm(); got != 0444 {
+				t.Fatalf("permissions = %04o; want 0444", got)
+			}
+		})
 	}
+}
+
+func TestCopyBootAssetContentSizeBounds(t *testing.T) {
+	const limit int64 = 512 << 20
+	for _, tc := range []struct {
+		name    string
+		size    int64
+		wantErr bool
+	}{
+		{name: "empty", size: 0, wantErr: true},
+		{name: "minimum", size: 1},
+		{name: "above minimum", size: 2},
+		{name: "below maximum", size: limit - 1},
+		{name: "maximum", size: limit},
+		{name: "above maximum", size: limit + 1, wantErr: true},
+		{name: "far above maximum", size: 2 * limit, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &bootAssetZeroReader{remaining: tc.size}
+			err := copyBootAssetContent("/fixture/kernel", io.Discard, src)
+			if tc.wantErr {
+				if err == nil || err.Error() != "invalid boot asset size for kernel" {
+					t.Fatalf("error = %v; want invalid boot asset size for kernel", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if want := min(tc.size, limit+1); src.read != want {
+				t.Fatalf("consumed %d bytes; want %d", src.read, want)
+			}
+		})
+	}
+}
+
+func TestCopyBootAssetRejectsExistingDestination(t *testing.T) {
+	for _, name := range []string{"file", "symlink"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "kernel")
+			target := path
+			if name == "symlink" {
+				target = filepath.Join(dir, "target")
+			}
+			const original = "existing asset"
+			if err := os.WriteFile(target, []byte(original), 0640); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "symlink" {
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			src := strings.NewReader("replacement")
+			if err := copyBootAsset(path, src); !errors.Is(err, os.ErrExist) {
+				t.Fatalf("error = %v; want destination already exists", err)
+			}
+			if src.Len() != len("replacement") {
+				t.Fatal("source consumed despite an existing destination")
+			}
+			data, err := os.ReadFile(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != original {
+				t.Fatalf("existing content changed to %q", data)
+			}
+			after, err := os.Stat(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after.Mode().Perm() != before.Mode().Perm() {
+				t.Fatal("existing permissions changed")
+			}
+			if name == "symlink" {
+				if got, err := os.Readlink(path); err != nil || got != target {
+					t.Fatalf("symlink target = %q, %v; want %q", got, err, target)
+				}
+			}
+		})
+	}
+}
+
+func TestCopyBootAssetContentWriteFailure(t *testing.T) {
+	reader, writer := io.Pipe()
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	err := copyBootAssetContent("kernel", writer, strings.NewReader("boot asset"))
+	if !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("error = %v; want closed destination pipe", err)
+	}
+}
+
+func TestCopyBootAssetMissingParent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing", "kernel")
+	src := strings.NewReader("boot asset")
+	if err := copyBootAsset(path, src); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("error = %v; want missing parent directory", err)
+	}
+	if src.Len() != len("boot asset") {
+		t.Fatal("source consumed despite file creation failure")
+	}
+}
+
+func TestCopyBootAssetReadFailures(t *testing.T) {
+	wantErr := errors.New("fixture read failure")
+	for _, tc := range []struct {
+		name, prefix string
+	}{
+		{name: "before output"},
+		{name: "after partial output", prefix: "partial asset"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "kernel")
+			src := io.MultiReader(strings.NewReader(tc.prefix), iotest.ErrReader(wantErr))
+			if err := copyBootAsset(path, src); !errors.Is(err, wantErr) {
+				t.Fatalf("error = %v; want %v", err, wantErr)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != tc.prefix {
+				t.Fatalf("partial content = %q; want %q", data, tc.prefix)
+			}
+			st, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.Mode().Perm()&0077 != 0 {
+				t.Fatalf("failed copy is accessible outside its owner: %04o", st.Mode().Perm())
+			}
+		})
+	}
+}
+
+func TestCopyBootAssetRejectsEmptyInput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kernel")
+	if err := copyBootAsset(path, strings.NewReader("")); err == nil || err.Error() != "invalid boot asset size for kernel" {
+		t.Fatalf("error = %v; want invalid boot asset size for kernel", err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() != 0 || st.Mode().Perm()&0077 != 0 {
+		t.Fatalf("failed copy size = %d, permissions = %04o; want empty owner-only file", st.Size(), st.Mode().Perm())
+	}
+}
+
+// bootAssetZeroReader generates and counts input using only the caller's buffer,
+// allowing production size boundaries to be tested without allocating an asset.
+type bootAssetZeroReader struct {
+	remaining int64
+	read      int64
+}
+
+func (r *bootAssetZeroReader) Read(p []byte) (int, error) {
+	if r.remaining == 0 {
+		return 0, io.EOF
+	}
+	n := int(min(int64(len(p)), r.remaining))
+	clear(p[:n])
+	r.remaining -= int64(n)
+	r.read += int64(n)
+	return n, nil
 }

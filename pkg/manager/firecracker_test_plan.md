@@ -3,9 +3,9 @@
 Tracks the function-by-function work authorized under [FBX-010](../../BACKLOG.md#fbx-010).
 Complete one function, run the required checks, prepare its commit and wait for
 maintainer confirmation before committing and pushing. Continue to the next
-function only after that step. Step 1 is implemented and verified, awaiting
-commit review; subsequent steps are pending. The ACL adapter precedes cleanup
-tests because cleanup uses it.
+function only after that step. Step 1 was committed and pushed as f3e1721.
+Step 2 is implemented and verified, awaiting commit review; subsequent
+steps are pending. The ACL adapter precedes cleanup tests because cleanup uses it.
 
 Use Go's standard testing tools, real temporary files and channels wherever
 possible. Unit tests must not require root, KVM, systemd or installed Firecracker.
@@ -27,10 +27,12 @@ in a comment. Avoid mutable package-level hooks and new dependencies.
 - Exercise sizes 0, 1, 2, limit-1, limit and limit+1. The accepted range is
   1 through 512 MiB inclusive. Assert oversized readers are consumed only through
   limit+1 bytes, including for a much longer source.
-- If necessary, extract a private implementation accepting a small test limit;
-  keep and verify the production wrapper's fixed 512 MiB limit.
+- The extracted copyBootAssetContent helper takes a writer, letting generated
+  input and io.Discard exercise the real 512 MiB boundaries without large files
+  or allocations. File creation and permissions remain in copyBootAsset.
 - Existing files and symlinks must not be overwritten; missing parent directories
-  return errors. Test reader errors before and after partial output.
+  return errors. Test reader errors before and after partial output and a writer
+  failure using a pipe whose reader is closed.
 - Use real temporary files and a small error/counting reader. Failed copies
   currently leave the created file behind; changing this policy is separate work.
 - Do not add a filesystem abstraction just to force rare chmod or close failures.

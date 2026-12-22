@@ -51,8 +51,9 @@ and small extractions with narrow dependency injection where necessary. Follow
 the [test plan](pkg/manager/firecracker_test_plan.md), including numeric boundaries,
 state transitions and partial cleanup. Implement one function, verify it, prepare
 its commit and wait for confirmation before committing and pushing; then proceed
-to the next function. Comment helpers to explain their purpose. Step 1 covers
-`isRunning` and is verified, awaiting commit confirmation; all later functions
+to the next function. Comment helpers to explain their purpose. Step 1
+(`isRunning`) was committed and pushed as `f3e1721`. Step 2 (`copyBootAsset`)
+is implemented and verified, awaiting commit confirmation; later functions
 are pending.
 
 The initial public-preview review measured 26.4% overall statement coverage and 7.3%

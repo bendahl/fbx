@@ -230,6 +230,15 @@ func copyBootAsset(path string, src io.Reader) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, dst.Close()) }()
+	if err := copyBootAssetContent(path, dst, src); err != nil {
+		return err
+	}
+	return dst.Chmod(0444)
+}
+
+// copyBootAssetContent separates the bounded stream copy from file creation so
+// tests can exercise the real 512 MiB limit without large allocations or files.
+func copyBootAssetContent(path string, dst io.Writer, src io.Reader) error {
 	const limit = 512 << 20
 	n, err := io.Copy(dst, io.LimitReader(src, limit+1))
 	if err != nil {
@@ -238,7 +247,7 @@ func copyBootAsset(path string, src io.Reader) (err error) {
 	if n == 0 || n > limit {
 		return fmt.Errorf("invalid boot asset size for %s", filepath.Base(path))
 	}
-	return dst.Chmod(0444)
+	return nil
 }
 
 func (p *process) acl(args ...string) error {
