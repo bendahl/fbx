@@ -48,10 +48,10 @@ A single mutex covers dispatch, including potentially slow VM starts and stops. 
 
 The authorized eight-function Firecracker unit-test sequence is complete.
 See the [test plan](pkg/manager/firecracker_test_plan.md) and
-[verification evidence](STATE.md#verification). Startup has 98.7% statement
-coverage and its extracted helpers have 100%; full checks and focused race
-detection passed. Other manager and client testing remains proposed work and
-requires separate authorization.
+[verification evidence](STATE.md#verification). The separately authorized startup
+refactor preserves those cases and adds console ownership regressions;
+current results are recorded in the handover. Other manager and client testing
+remains proposed work and requires separate authorization.
 
 The initial public-preview review measured 26.4% overall statement coverage and 7.3%
 for `pkg/manager`. Image operations, VM orchestration and the SSH client had

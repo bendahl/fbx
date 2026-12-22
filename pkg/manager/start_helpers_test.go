@@ -20,7 +20,7 @@ import (
 	"fbx/pkg/release"
 )
 
-func TestConfigureFirecracker(t *testing.T) {
+func TestConfigureAndStartFirecracker(t *testing.T) {
 	for _, arm := range []bool{false, true} {
 		for _, limits := range []struct {
 			name     string
@@ -44,7 +44,7 @@ func TestConfigureFirecracker(t *testing.T) {
 				paths := expectedFirecrackerPaths()
 				calls := 0
 				ctx := t.Context()
-				err := p.configureFirecracker(ctx, v, arm, func(gotCtx context.Context, socket, method, path string, body any) error {
+				err := p.configureAndStartFirecracker(ctx, v, arm, func(gotCtx context.Context, socket, method, path string, body any) error {
 					if calls >= len(paths) {
 						t.Fatal("extra configuration request")
 					}
@@ -76,13 +76,13 @@ func TestConfigureFirecracker(t *testing.T) {
 	}
 }
 
-func TestConfigureFirecrackerStopsAfterFailure(t *testing.T) {
+func TestConfigureAndStartFirecrackerStopsAfterFailure(t *testing.T) {
 	wantErr := errors.New("fixture API failure")
 	for failAt, path := range expectedFirecrackerPaths() {
 		t.Run(path, func(t *testing.T) {
 			var got []string
 			p := &process{}
-			err := p.configureFirecracker(t.Context(), Instance{}, false, func(_ context.Context, _, _, path string, _ any) error {
+			err := p.configureAndStartFirecracker(t.Context(), Instance{}, false, func(_ context.Context, _, _, path string, _ any) error {
 				got = append(got, path)
 				if len(got)-1 == failAt {
 					return wantErr
@@ -91,6 +91,58 @@ func TestConfigureFirecrackerStopsAfterFailure(t *testing.T) {
 			})
 			if !errors.Is(err, wantErr) || !slices.Equal(got, expectedFirecrackerPaths()[:failAt+1]) {
 				t.Fatalf("requests = %v, error = %v; want stop at %s", got, err, path)
+			}
+		})
+	}
+}
+
+func TestLaunchJailedFirecrackerLogOwnership(t *testing.T) {
+	for _, failLaunch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("launchFailure=%t", failLaunch), func(t *testing.T) {
+			stageDir := t.TempDir()
+			releaseDir := t.TempDir()
+			releaseCurrentPath := filepath.Join(t.TempDir(), "current")
+			if err := os.Symlink(releaseDir, releaseCurrentPath); err != nil {
+				t.Fatal(err)
+			}
+			p := &process{stage: stageDir, identity: "60000"}
+			launchErr := errors.New("fixture launch failure")
+			var launchedLog *os.File
+			consoleLog, err := p.launchJailedFirecracker("fixture", releaseCurrentPath, func(gotProcess *process, command *exec.Cmd, log *os.File) error {
+				launchedLog = log
+				if gotProcess != p || command.Path != filepath.Join(releaseDir, "jailer") {
+					t.Fatal("launch did not receive the process and resolved jailer")
+				}
+				if _, err := log.WriteString("fixture console\n"); err != nil {
+					t.Fatalf("console was not writable during launch: %v", err)
+				}
+				if failLaunch {
+					return launchErr
+				}
+				return nil
+			})
+			if launchedLog == nil {
+				t.Fatal("launch was not called")
+			}
+			t.Cleanup(func() { _ = launchedLog.Close() })
+			if failLaunch {
+				if !errors.Is(err, launchErr) || consoleLog != nil {
+					t.Fatalf("failed launch = %v, %v; want nil log and original error", consoleLog, err)
+				}
+				if _, err := launchedLog.Stat(); !errors.Is(err, os.ErrClosed) {
+					t.Fatalf("failed launch retained console descriptor: %v", err)
+				}
+			} else {
+				if err != nil || consoleLog != launchedLog {
+					t.Fatalf("successful launch = %v, %v; want the launched log", consoleLog, err)
+				}
+				if _, err := consoleLog.WriteString("caller owns console\n"); err != nil {
+					t.Fatalf("returned console was closed before caller finished: %v", err)
+				}
+			}
+			data, err := os.ReadFile(filepath.Join(stageDir, "console.log"))
+			if err != nil || !strings.HasPrefix(string(data), "fixture console\n") {
+				t.Fatalf("console diagnostics were lost: %q, %v", data, err)
 			}
 		})
 	}

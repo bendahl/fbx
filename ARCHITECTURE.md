@@ -329,11 +329,20 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
 - **Startup tests.** `pkg/manager/start.go` supplies per-server account lookup,
   bridge, mount, network command, launch, API and rollback dependencies, plus
   internal jail/release paths. Defaults retain native operations and host paths.
-  Asset opening/validation, jailer arguments, process supervision, socket
-  readiness and the six configuration requests have focused helpers. Tests keep
-  files and descriptor checks real, reexecute an owned child for native launch,
-  and use `testing/synctest` for the existing 50 ms polling and 25-second context
-  budget. No production timer or startup policy changes are introduced.
+  Startup coordinates focused helpers for opening the owner's asset root,
+  exclusively acquiring a jail stage, copying boot assets, mounting the writable
+  disk, creating and attaching the TAP, and launching jailed Firecracker.
+  Helpers receive only their required operations; disk and TAP ownership are
+  recorded immediately for rollback. Startup installs rollback only after stage
+  acquisition and owns the returned console file through readiness and API
+  configuration. Asset validation, jailer arguments, process supervision, socket
+  readiness and the six configuration/boot requests also have focused helpers.
+  `configureAndStartFirecracker` includes the final `InstanceStart`; only its
+  success permits running registration and exit supervision. Tests keep files
+  and descriptor checks real, verify console ownership, reexecute an owned child
+  for native launch, and use `testing/synctest` for the existing 50 ms polling and
+  25-second context budget. No production timer or startup policy changes are
+  introduced.
 - **Concurrency.** The CLI locks starts by VM name. The manager serializes
   requests with a mutex and publishes registry updates by renaming a temporary
   `.state-*` file. Live status comes from supervised processes.

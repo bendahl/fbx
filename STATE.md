@@ -2,17 +2,20 @@
 
 ## Current focus
 
-The authorized Firecracker unit-test sequence under
-[FBX-010](BACKLOG.md#fbx-010) is complete through step 8 (`start`), following
-[the plan](pkg/manager/firecracker_test_plan.md). The maintainer approved the
-final startup commit and push. Tests and commented extractions in
-`pkg/manager/{assets,start}.go` cover acquisition/configuration order, API
-payloads, partial failures, resource ownership, rollback, native child supervision
-and virtual-time startup deadlines. All required checks and focused race
-detection passed with Go 1.27.5. Startup tests exposed a pre-existing in-root
-symlink policy discrepancy, characterized without behavior changes and tracked
-in [FBX-014](BACKLOG.md#fbx-014). No policy fix or broader test expansion is
-authorized; further work requires a new request.
+The approved startup refactor is implemented in
+`pkg/manager/{firecracker,start,assets}.go`. `start` coordinates six focused
+helpers for the owner's asset root, exclusive jail stage creation, boot asset
+copying, disk mounting, TAP creation/attachment and jailed process launch.
+`configureAndStartFirecracker` now names its final boot action explicitly.
+Acquisition order, the shared startup context, rollback ownership and registration
+after boot acceptance are preserved. Tests additionally verify console descriptor
+handoff and closure. The maintainer approved committing and pushing this refactor.
+
+The Firecracker unit-test sequence under [FBX-010](BACKLOG.md#fbx-010) was
+completed and committed through step 8 before this refactor; see
+[the plan](pkg/manager/firecracker_test_plan.md). The pre-existing in-root symlink
+policy discrepancy remains tracked in [FBX-014](BACKLOG.md#fbx-014). No policy
+fix or broader test expansion is authorized.
 
 FBX is an experimental early alpha. Tag pushes now publish standalone
 `fbx-linux-amd64` and `fbx-linux-arm64` binaries to the tagged GitHub Release,
@@ -49,6 +52,7 @@ remain deferred under [FBX-012](BACKLOG.md#fbx-012).
 
 | Evidence | Result |
 | --- | --- |
+| Startup responsibility refactor | Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused startup race detection passed. Full tests ran outside the sandbox with no skips. All six new helpers and the renamed configuration/boot helper have 100% statement coverage; `start` has 97.8%, with the same unforced inner-jail creation failure as before. Manager coverage is 51.0%, overall 49.9%. Console ownership regressions verify the file stays open through API configuration and closes after success or failure. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. No host integration checks were run. The maintainer approved the refactor's commit and push. |
 | Firecracker unit tests, steps 1–8 | Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused startup race detection passed. `start` has 98.7% statement coverage, every other function in firecracker.go and all extracted startup helpers have 100%. The unforced startup branch is inner-jail directory creation failure after exclusive stage creation. Manager coverage is 49.7%, overall 49.6%. Full tests and coverage ran outside the sandbox without socket skips. Tests use real files, descriptors and an owned child, with privileged effects replaced and virtual time for startup deadlines/polling. No host mounts, TAPs or ACLs were changed; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. The final startup commit and push are maintainer-approved; the agreed test sequence is complete. See the test plan and Git for individual steps. |
 | Ordered stack taskfiles | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 38.4% overall, 74.7% CLI, 100% configuration. Stack constructors are 100%; provisioning orchestration is 94.7%. Tests cover decoding/default preservation, listed file order across VMs, duplicate paths, absolute/relative paths, both provisioning flows, omitted/empty lists, blank strings, stopping a VM's later files after failure while attempting others, file-specific errors, legacy/scalar/invalid shapes, manager JSON exclusion, phase gating and offline multi-file/example plans. Documentation targets and diff checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; no live host operations were run. |
 | Provisioning tasks YAML key | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 37.3% overall, 72.8% CLI, 100% configuration. Command tests verify task ordering, all provisioner types, become flags, relative host paths, missing/empty/null lists, obsolete/singular keys, unknown fields, wrong types, multiple documents and invalid tasks. All three examples plan offline without a manager or SSH. Documentation link targets and diff checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; live provisioning was not run. |

@@ -76,108 +76,71 @@ func api(ctx context.Context, socket, method, path string, body any) error {
 	msg, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	return fmt.Errorf("Firecracker %s: HTTP %d: %s", path, res.StatusCode, msg)
 }
-func (s *server) start(ctx context.Context, key string, v Instance) (err error) {
-	if s.isRunning(key) {
+func (s *server) start(ctx context.Context, vmKey string, instance Instance) (err error) {
+	if s.isRunning(vmKey) {
 		return nil
 	}
-	if err := s.stop(key); err != nil {
+	if err := s.stop(vmKey); err != nil {
 		return err
 	}
 	operations := s.starting.withDefaults()
-	n := s.Networks[ownKey(v.UID, v.Spec.Network)]
+	subnet := s.Networks[ownKey(instance.UID, instance.Spec.Network)]
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	if err := operations.ensureBridge(ctx, n); err != nil {
+	if err := operations.ensureBridge(ctx, subnet); err != nil {
 		return err
 	}
-	account, err := operations.lookupUser(strconv.Itoa(v.UID))
+	ownerHome, err := openVMAssetRoot(instance.UID, operations.lookupUser)
 	if err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(account.HomeDir)
+	defer ownerHome.Close()
+	assetDir := filepath.Join(".local/share/fcimages/vms", instance.ID)
+	jailIdentity, err := s.freeIdentity()
 	if err != nil {
 		return err
 	}
-	defer root.Close()
-	assets := filepath.Join(".local/share/fcimages/vms", v.ID)
-	identity, err := s.freeIdentity()
-	if err != nil {
-		return err
+	vmProcess := &process{
+		stage:    filepath.Join(operations.jailBase, instance.ID),
+		tap:      "tap" + instance.ID,
+		identity: jailIdentity,
+		commands: operations.commands,
 	}
-	p := &process{stage: filepath.Join(operations.jailBase, v.ID), tap: "tap" + v.ID, identity: identity, commands: operations.commands}
-	if err = os.MkdirAll(filepath.Dir(p.stage), 0700); err != nil {
-		return err
-	}
-	if err = os.Mkdir(p.stage, 0700); err != nil {
+	if err = createJailStage(vmProcess.stage); err != nil {
 		return err
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, operations.close(p))
+			err = errors.Join(err, operations.close(vmProcess))
 		}
 	}()
-	jailed := filepath.Join(p.stage, "firecracker", v.ID, "root")
-	if err = os.MkdirAll(jailed, 0755); err != nil {
+	jailRootDir := filepath.Join(vmProcess.stage, "firecracker", instance.ID, "root")
+	if err = os.MkdirAll(jailRootDir, 0755); err != nil {
 		return err
 	}
-	p.socket = filepath.Join(jailed, "api.sock")
-	for _, name := range []string{"kernel", "seed.iso", "initrd"} {
-		src, err := openVMAsset(root, assets, name, os.O_RDONLY, v.UID)
-		if err != nil {
-			return err
-		}
-		err = copyBootAsset(filepath.Join(jailed, name), src)
-		if err = errors.Join(err, src.Close()); err != nil {
-			return err
-		}
+	vmProcess.socket = filepath.Join(jailRootDir, "api.sock")
+	if err = copyVMBootAssets(ownerHome, assetDir, jailRootDir, instance.UID); err != nil {
+		return err
 	}
-	p.disk, err = openVMAsset(root, assets, "rootfs.ext4", os.O_RDWR, v.UID)
+	if err = vmProcess.mountRootDisk(ownerHome, assetDir, jailRootDir, instance.UID, operations.mount); err != nil {
+		return err
+	}
+	if err = vmProcess.createAndAttachTAP(ctx, instance.ID, subnet.Bridge, operations.linkExists, operations.tool); err != nil {
+		return err
+	}
+	consoleLog, err := vmProcess.launchJailedFirecracker(instance.ID, operations.releaseCurrent, operations.launch)
 	if err != nil {
 		return err
 	}
-	if err = p.acl("-m", "u:"+identity+":rw"); err != nil {
+	defer consoleLog.Close()
+	if err = waitForAPISocket(ctx, vmProcess, consoleLog.Name()); err != nil {
 		return err
 	}
-	target := filepath.Join(jailed, "rootfs.ext4")
-	if err = os.WriteFile(target, nil, 0600); err != nil {
+	if err = vmProcess.configureAndStartFirecracker(ctx, instance, release.IsARM(), operations.api); err != nil {
 		return err
 	}
-	if err = operations.mount(fmt.Sprintf("/proc/self/fd/%d", p.disk.Fd()), target, "", syscall.MS_BIND, ""); err != nil {
-		return err
-	}
-	if operations.linkExists(p.tap) {
-		return errors.New("TAP name already exists")
-	}
-	if _, err = operations.tool(ctx, "ip", "tuntap", "add", "dev", p.tap, "mode", "tap", "user", identity, "group", identity, "vnet_hdr"); err != nil {
-		return err
-	}
-	p.tapOwned = true
-	if _, err = operations.tool(ctx, "ip", "link", "set", "dev", p.tap, "alias", "fbx:"+v.ID); err != nil {
-		return err
-	}
-	if _, err = operations.tool(ctx, "ip", "link", "set", p.tap, "master", n.Bridge, "up"); err != nil {
-		return err
-	}
-	log, err := os.OpenFile(filepath.Join(p.stage, "console.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
-	if err != nil {
-		return err
-	}
-	defer log.Close()
-	releaseDir, err := filepath.EvalSymlinks(operations.releaseCurrent)
-	if err != nil {
-		return err
-	}
-	if err = operations.launch(p, jailerCommand(releaseDir, v.ID, p), log); err != nil {
-		return err
-	}
-	if err = waitForAPISocket(ctx, p, log.Name()); err != nil {
-		return err
-	}
-	if err = p.configureFirecracker(ctx, v, release.IsARM(), operations.api); err != nil {
-		return err
-	}
-	s.running[key] = p
-	go s.watchProcess(key, p)
+	s.running[vmKey] = vmProcess
+	go s.watchProcess(vmKey, vmProcess)
 	return nil
 }
 

@@ -1,11 +1,40 @@
 package manager
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"syscall"
 )
+
+// openVMAssetRoot confines subsequent asset access to the owner's home. The
+// caller closes the root; account lookup is injected without changing file access.
+func openVMAssetRoot(ownerUID int, lookupAccount func(string) (*user.User, error)) (*os.Root, error) {
+	account, err := lookupAccount(strconv.Itoa(ownerUID))
+	if err != nil {
+		return nil, err
+	}
+	return os.OpenRoot(account.HomeDir)
+}
+
+// copyVMBootAssets validates and copies each boot asset in startup order, closing
+// each source before opening the next and preserving both copy and close errors.
+func copyVMBootAssets(ownerHome *os.Root, assetDir, jailRootDir string, ownerUID int) error {
+	for _, name := range []string{"kernel", "seed.iso", "initrd"} {
+		source, err := openVMAsset(ownerHome, assetDir, name, os.O_RDONLY, ownerUID)
+		if err != nil {
+			return err
+		}
+		err = copyBootAsset(filepath.Join(jailRootDir, name), source)
+		if err = errors.Join(err, source.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // openVMAsset keeps asset access confined to the user's home and rejects
 // nonregular files without blocking on FIFOs. Root.OpenFile follows symlinks

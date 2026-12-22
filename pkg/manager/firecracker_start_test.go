@@ -31,6 +31,7 @@ type startFixture struct {
 	key, root, home, assets   string
 	stage, jailed, releaseDir string
 	p                         *process
+	consoleLog                *os.File
 	events, paths             []string
 	ctx                       context.Context
 	failAt                    string
@@ -167,6 +168,7 @@ func newStartFixture(t *testing.T) *startFixture {
 		},
 		launch: func(p *process, cmd *exec.Cmd, log *os.File) error {
 			f.p = p
+			f.consoleLog = log
 			if cmd.Path != filepath.Join(f.releaseDir, "jailer") || log.Name() != filepath.Join(f.stage, "console.log") {
 				t.Error("startup did not use resolved release and private console")
 			}
@@ -189,6 +191,9 @@ func newStartFixture(t *testing.T) *startFixture {
 			return nil
 		},
 		api: func(ctx context.Context, socket, method, path string, _ any) error {
+			if _, err := f.consoleLog.Stat(); err != nil {
+				t.Errorf("console closed before configuration completed: %v", err)
+			}
 			if ctx != f.ctx || socket != filepath.Join(f.jailed, "api.sock") || method != http.MethodPut {
 				t.Error("incorrect startup API context, socket or method")
 			}
@@ -282,6 +287,9 @@ func TestStart(t *testing.T) {
 		}
 		if f.ctx.Err() != context.Canceled {
 			t.Fatal("startup context was not canceled after return")
+		}
+		if _, err := f.consoleLog.Stat(); !errors.Is(err, os.ErrClosed) {
+			t.Fatalf("startup retained console descriptor after return: %v", err)
 		}
 		close(f.p.done)
 		synctest.Wait()
@@ -388,6 +396,11 @@ func TestStartOperationFailures(t *testing.T) {
 // registration, closed disk, removed jail and unchanged persistent source files.
 func (f *startFixture) checkFailed(cleanup bool) {
 	f.t.Helper()
+	if f.consoleLog != nil {
+		if _, err := f.consoleLog.Stat(); !errors.Is(err, os.ErrClosed) {
+			f.t.Fatalf("failed startup retained console descriptor: %v", err)
+		}
+	}
 	wantCalls := 0
 	if cleanup {
 		wantCalls = 1

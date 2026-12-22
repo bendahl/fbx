@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -67,6 +68,70 @@ func (o startOperations) withDefaults() startOperations {
 	return o
 }
 
+// createJailStage exclusively acquires a launch's staging directory. Only a
+// successful return permits the caller to roll back that directory on failure.
+func createJailStage(stageDir string) error {
+	if err := os.MkdirAll(filepath.Dir(stageDir), 0700); err != nil {
+		return err
+	}
+	return os.Mkdir(stageDir, 0700)
+}
+
+// mountRootDisk records the opened disk before granting access or mounting it,
+// so the caller's rollback can release it after any later failure.
+func (p *process) mountRootDisk(ownerHome *os.Root, assetDir, jailRootDir string, ownerUID int, mountDisk func(string, string, string, uintptr, string) error) error {
+	var err error
+	p.disk, err = openVMAsset(ownerHome, assetDir, "rootfs.ext4", os.O_RDWR, ownerUID)
+	if err != nil {
+		return err
+	}
+	if err := p.acl("-m", "u:"+p.identity+":rw"); err != nil {
+		return err
+	}
+	mountTarget := filepath.Join(jailRootDir, "rootfs.ext4")
+	if err := os.WriteFile(mountTarget, nil, 0600); err != nil {
+		return err
+	}
+	return mountDisk(fmt.Sprintf("/proc/self/fd/%d", p.disk.Fd()), mountTarget, "", syscall.MS_BIND, "")
+}
+
+// createAndAttachTAP records ownership immediately after creation, so rollback
+// removes a partially configured TAP but leaves a pre-existing interface alone.
+func (p *process) createAndAttachTAP(ctx context.Context, vmID, bridgeName string, linkExists func(string) bool, runCommand func(context.Context, string, ...string) ([]byte, error)) error {
+	if linkExists(p.tap) {
+		return errors.New("TAP name already exists")
+	}
+	if _, err := runCommand(ctx, "ip", "tuntap", "add", "dev", p.tap, "mode", "tap", "user", p.identity, "group", p.identity, "vnet_hdr"); err != nil {
+		return err
+	}
+	p.tapOwned = true
+	if _, err := runCommand(ctx, "ip", "link", "set", "dev", p.tap, "alias", "fbx:"+vmID); err != nil {
+		return err
+	}
+	_, err := runCommand(ctx, "ip", "link", "set", p.tap, "master", bridgeName, "up")
+	return err
+}
+
+// launchJailedFirecracker resolves the installed release and launches with a
+// private console. On success the caller owns the log through readiness and API
+// configuration; on failure this helper closes it before returning.
+func (p *process) launchJailedFirecracker(vmID, releaseCurrentPath string, launch func(*process, *exec.Cmd, *os.File) error) (*os.File, error) {
+	consoleLog, err := os.OpenFile(filepath.Join(p.stage, "console.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return nil, err
+	}
+	releaseDir, err := filepath.EvalSymlinks(releaseCurrentPath)
+	if err != nil {
+		consoleLog.Close()
+		return nil, err
+	}
+	if err := launch(p, jailerCommand(releaseDir, vmID, p), consoleLog); err != nil {
+		consoleLog.Close()
+		return nil, err
+	}
+	return consoleLog, nil
+}
+
 // jailerCommand separates FBX's isolation flags from process execution, allowing
 // exact command assertions without launching a jailer or requiring KVM.
 func jailerCommand(releaseDir, id string, p *process) *exec.Cmd {
@@ -104,22 +169,22 @@ func waitForAPISocket(ctx context.Context, p *process, logPath string) error {
 	}
 }
 
-// configureFirecracker owns the ordered API sequence independently of host
-// preparation. A failed request stops later configuration and the boot action.
-func (p *process) configureFirecracker(ctx context.Context, v Instance, arm bool, request func(context.Context, string, string, string, any) error) error {
+// configureAndStartFirecracker owns the ordered configuration and boot requests.
+// A failed request stops later configuration and the boot action.
+func (p *process) configureAndStartFirecracker(ctx context.Context, instance Instance, isARM bool, request func(context.Context, string, string, string, any) error) error {
 	console := "ttyS0"
-	if arm {
+	if isARM {
 		console = "ttyAMA0"
 	}
 	steps := []struct {
 		path string
 		body any
 	}{
-		{"/machine-config", map[string]int{"vcpu_count": v.Spec.CPU, "mem_size_mib": v.Spec.Mem}},
+		{"/machine-config", map[string]int{"vcpu_count": instance.Spec.CPU, "mem_size_mib": instance.Spec.Mem}},
 		{"/boot-source", map[string]string{"kernel_image_path": "/kernel", "initrd_path": "/initrd", "boot_args": "console=" + console + " reboot=k panic=1 rootfstype=ext4 rootwait"}},
 		{"/drives/rootfs", map[string]any{"drive_id": "rootfs", "path_on_host": "/rootfs.ext4", "is_root_device": true, "is_read_only": false}},
 		{"/drives/seed", map[string]any{"drive_id": "seed", "path_on_host": "/seed.iso", "is_root_device": false, "is_read_only": true}},
-		{"/network-interfaces/eth0", map[string]string{"iface_id": "eth0", "host_dev_name": p.tap, "guest_mac": v.MAC}},
+		{"/network-interfaces/eth0", map[string]string{"iface_id": "eth0", "host_dev_name": p.tap, "guest_mac": instance.MAC}},
 		{"/actions", map[string]string{"action_type": "InstanceStart"}},
 	}
 	for _, step := range steps {
