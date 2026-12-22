@@ -27,9 +27,11 @@ func subnet(cidr string) (netip.Prefix, error) {
 	}
 	return p, errors.New("expected an aligned RFC 1918 IPv4 subnet with room for a gateway and VM")
 }
+
 func tool(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return (networkCommands{}).tool(ctx, name, args...)
 }
+
 func (c networkCommands) tool(ctx context.Context, name string, args ...string) ([]byte, error) {
 	c = c.withDefaults()
 	path, err := c.resolve(name)
@@ -42,9 +44,11 @@ func (c networkCommands) tool(ctx context.Context, name string, args ...string) 
 	}
 	return out, nil
 }
+
 func routesOverlap(ctx context.Context, p netip.Prefix, bridge string) error {
 	return (networkOperations{}).withDefaults().routesOverlap(ctx, p, bridge)
 }
+
 func (o networkOperations) routesOverlap(ctx context.Context, p netip.Prefix, bridge string) error {
 	data, err := o.commands.tool(ctx, "ip", "-j", "-4", "route", "show", "table", "all")
 	if err != nil {
@@ -70,6 +74,7 @@ func (o networkOperations) routesOverlap(ctx context.Context, p netip.Prefix, br
 	}
 	return nil
 }
+
 func (s *server) createNetwork(uid int, name, cidr string) (Subnet, error) {
 	if !config.Name(name) {
 		return Subnet{}, errors.New("invalid network name")
@@ -134,16 +139,16 @@ func (s *server) allocate(n Subnet, want string) (string, error) {
 	}
 	return "", errors.New("subnet has no free guest IPs")
 }
+
 func linkExists(name string) bool {
 	return (networkOperations{}).withDefaults().linkExists(name)
 }
+
 func (o networkOperations) linkExists(name string) bool {
 	_, err := os.Stat(o.sysfsRoot + "/" + name)
 	return err == nil
 }
-func ownBridge(n Subnet) error {
-	return (networkOperations{}).withDefaults().ownBridge(n)
-}
+
 func (o networkOperations) ownBridge(n Subnet) error {
 	b, err := os.ReadFile(o.sysfsRoot + "/" + n.Bridge + "/ifalias")
 	if err != nil {
@@ -154,9 +159,11 @@ func (o networkOperations) ownBridge(n Subnet) error {
 	}
 	return nil
 }
+
 func ensureBridge(ctx context.Context, n Subnet) error {
 	return (networkOperations{}).withDefaults().ensureBridge(ctx, n)
 }
+
 func (o networkOperations) ensureBridge(ctx context.Context, n Subnet) error {
 	p := netip.MustParsePrefix(n.CIDR)
 	skip := ""
@@ -217,9 +224,11 @@ func (o networkOperations) ensureBridge(ctx context.Context, n Subnet) error {
 	}
 	return nil
 }
+
 func removeNetwork(n Subnet) error {
 	return (networkOperations{}).withDefaults().removeNetwork(n)
 }
+
 func (o networkOperations) removeNetwork(n Subnet) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
