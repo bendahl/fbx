@@ -2,20 +2,22 @@
 
 ## Current focus
 
-The approved startup refactor is implemented in
-`pkg/manager/{firecracker,start,assets}.go`. `start` coordinates six focused
-helpers for the owner's asset root, exclusive jail stage creation, boot asset
-copying, disk mounting, TAP creation/attachment and jailed process launch.
-`configureAndStartFirecracker` now names its final boot action explicitly.
-Acquisition order, the shared startup context, rollback ownership and registration
-after boot acceptance are preserved. Tests additionally verify console descriptor
-handoff and closure. The maintainer approved committing and pushing this refactor.
+The approved network unit-test plan under [FBX-010](BACKLOG.md#fbx-010) is
+implemented in `pkg/manager/network{,_host,_commands}_test.go`.
+`network_operations.go` supplies instance-owned commands and temporary internal
+paths; per-server registration operations isolate route checks, identity
+generation and persistence. Tests cover subnet/IP boundaries, route parsing and
+conflicts, owner scoping, registration rollback, bridge ownership, gateway and
+firewall setup, partial failures, retries and virtual-time contexts. Native
+defaults preserve host operations and policies. The new tests need no root, KVM,
+systemd, iproute2/nftables installation or host network changes. The maintainer
+approved committing and pushing this testing work.
 
-The Firecracker unit-test sequence under [FBX-010](BACKLOG.md#fbx-010) was
-completed and committed through step 8 before this refactor; see
-[the plan](pkg/manager/firecracker_test_plan.md). The pre-existing in-root symlink
-policy discrepancy remains tracked in [FBX-014](BACKLOG.md#fbx-014). No policy
-fix or broader test expansion is authorized.
+Current route filtering and nftables lookup-error behavior is characterized and
+tracked in [FBX-015](BACKLOG.md#fbx-015). Dispatch-level network deletion guards
+and real host integration are outside this change. The in-root symlink policy
+review remains tracked in [FBX-014](BACKLOG.md#fbx-014). No policy fixes or broader
+test expansion are authorized.
 
 FBX is an experimental early alpha. Tag pushes now publish standalone
 `fbx-linux-amd64` and `fbx-linux-arm64` binaries to the tagged GitHub Release,
@@ -52,6 +54,7 @@ remain deferred under [FBX-012](BACKLOG.md#fbx-012).
 
 | Evidence | Result |
 | --- | --- |
+| Network unit tests | Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused network race detection passed. Full tests ran outside the sandbox with no skips; the new network tests also passed inside the sandbox. Network code/adapters have 97.4% statement coverage, with only four one-line native host wrappers unexercised; all underlying functions and adapters have 100%. Manager coverage is 69.6%, overall 55.3%. Real temporary files and an owned test child verify file states, command arguments, stdin, combined diagnostics, exit codes 0/1/7/255 and cancellation. Virtual time verifies registration/removal contexts at five/ten seconds and caller deadlines. Registration save failures roll back only the new entry. Bridge ownership, partial failure retention, cleanup retries and firewall input clauses are checked without running host utilities or changing host networking. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. No host integration checks were run; current route/firewall lookup policies remain unchanged under FBX-015. The maintainer approved the network tests' commit and push. |
 | Startup responsibility refactor | Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused startup race detection passed. Full tests ran outside the sandbox with no skips. All six new helpers and the renamed configuration/boot helper have 100% statement coverage; `start` has 97.8%, with the same unforced inner-jail creation failure as before. Manager coverage is 51.0%, overall 49.9%. Console ownership regressions verify the file stays open through API configuration and closes after success or failure. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. No host integration checks were run. The maintainer approved the refactor's commit and push. |
 | Firecracker unit tests, steps 1–8 | Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused startup race detection passed. `start` has 98.7% statement coverage, every other function in firecracker.go and all extracted startup helpers have 100%. The unforced startup branch is inner-jail directory creation failure after exclusive stage creation. Manager coverage is 49.7%, overall 49.6%. Full tests and coverage ran outside the sandbox without socket skips. Tests use real files, descriptors and an owned child, with privileged effects replaced and virtual time for startup deadlines/polling. No host mounts, TAPs or ACLs were changed; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. The final startup commit and push are maintainer-approved; the agreed test sequence is complete. See the test plan and Git for individual steps. |
 | Ordered stack taskfiles | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 38.4% overall, 74.7% CLI, 100% configuration. Stack constructors are 100%; provisioning orchestration is 94.7%. Tests cover decoding/default preservation, listed file order across VMs, duplicate paths, absolute/relative paths, both provisioning flows, omitted/empty lists, blank strings, stopping a VM's later files after failure while attempting others, file-specific errors, legacy/scalar/invalid shapes, manager JSON exclusion, phase gating and offline multi-file/example plans. Documentation targets and diff checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; no live host operations were run. |

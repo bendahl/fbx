@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
 	"fbx/pkg/config"
-	"fbx/pkg/host"
 )
 
 var errOverlap = errors.New("subnet overlaps an existing network")
@@ -30,18 +28,25 @@ func subnet(cidr string) (netip.Prefix, error) {
 	return p, errors.New("expected an aligned RFC 1918 IPv4 subnet with room for a gateway and VM")
 }
 func tool(ctx context.Context, name string, args ...string) ([]byte, error) {
-	path, err := host.Tool(name)
+	return (networkCommands{}).tool(ctx, name, args...)
+}
+func (c networkCommands) tool(ctx context.Context, name string, args ...string) ([]byte, error) {
+	c = c.withDefaults()
+	path, err := c.resolve(name)
 	if err != nil {
 		return nil, err
 	}
-	out, err := exec.CommandContext(ctx, path, args...).CombinedOutput()
+	out, err := c.run(ctx, path, args, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, out)
 	}
 	return out, nil
 }
 func routesOverlap(ctx context.Context, p netip.Prefix, bridge string) error {
-	data, err := tool(ctx, "ip", "-j", "-4", "route", "show", "table", "all")
+	return (networkOperations{}).withDefaults().routesOverlap(ctx, p, bridge)
+}
+func (o networkOperations) routesOverlap(ctx context.Context, p netip.Prefix, bridge string) error {
+	data, err := o.commands.tool(ctx, "ip", "-j", "-4", "route", "show", "table", "all")
 	if err != nil {
 		return err
 	}
@@ -87,16 +92,17 @@ func (s *server) createNetwork(uid int, name, cidr string) (Subnet, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err = routesOverlap(ctx, p, ""); err != nil {
+	operations := s.registeringNetworks.withDefaults(s.save)
+	if err = operations.routesOverlap(ctx, p, ""); err != nil {
 		return Subnet{}, err
 	}
-	id, err := token()
+	id, err := operations.newID()
 	if err != nil {
 		return Subnet{}, err
 	}
 	n := Subnet{Name: name, CIDR: cidr, Bridge: "fbx" + id, UID: uid}
 	s.Networks[key] = n
-	if err = s.save(); err != nil {
+	if err = operations.save(); err != nil {
 		delete(s.Networks, key)
 		return Subnet{}, err
 	}
@@ -128,9 +134,18 @@ func (s *server) allocate(n Subnet, want string) (string, error) {
 	}
 	return "", errors.New("subnet has no free guest IPs")
 }
-func linkExists(name string) bool { _, err := os.Stat("/sys/class/net/" + name); return err == nil }
+func linkExists(name string) bool {
+	return (networkOperations{}).withDefaults().linkExists(name)
+}
+func (o networkOperations) linkExists(name string) bool {
+	_, err := os.Stat(o.sysfsRoot + "/" + name)
+	return err == nil
+}
 func ownBridge(n Subnet) error {
-	b, err := os.ReadFile("/sys/class/net/" + n.Bridge + "/ifalias")
+	return (networkOperations{}).withDefaults().ownBridge(n)
+}
+func (o networkOperations) ownBridge(n Subnet) error {
+	b, err := os.ReadFile(o.sysfsRoot + "/" + n.Bridge + "/ifalias")
 	if err != nil {
 		return err
 	}
@@ -140,34 +155,37 @@ func ownBridge(n Subnet) error {
 	return nil
 }
 func ensureBridge(ctx context.Context, n Subnet) error {
+	return (networkOperations{}).withDefaults().ensureBridge(ctx, n)
+}
+func (o networkOperations) ensureBridge(ctx context.Context, n Subnet) error {
 	p := netip.MustParsePrefix(n.CIDR)
 	skip := ""
-	if linkExists(n.Bridge) {
-		if err := ownBridge(n); err != nil {
+	if o.linkExists(n.Bridge) {
+		if err := o.ownBridge(n); err != nil {
 			return err
 		}
 		skip = n.Bridge
 	}
-	if err := routesOverlap(ctx, p, skip); err != nil {
+	if err := o.routesOverlap(ctx, p, skip); err != nil {
 		return err
 	}
 	if skip == "" {
-		if _, err := tool(ctx, "ip", "link", "add", n.Bridge, "type", "bridge"); err != nil {
+		if _, err := o.commands.tool(ctx, "ip", "link", "add", n.Bridge, "type", "bridge"); err != nil {
 			return err
 		}
-		if _, err := tool(ctx, "ip", "link", "set", "dev", n.Bridge, "alias", "fbx:"+n.Bridge); err != nil {
-			_, _ = tool(ctx, "ip", "link", "del", n.Bridge)
+		if _, err := o.commands.tool(ctx, "ip", "link", "set", "dev", n.Bridge, "alias", "fbx:"+n.Bridge); err != nil {
+			_, _ = o.commands.tool(ctx, "ip", "link", "del", n.Bridge)
 			return err
 		}
 	}
 	address := fmt.Sprintf("%s/%d", p.Addr().Next(), p.Bits())
-	if _, err := tool(ctx, "ip", "addr", "replace", address, "dev", n.Bridge); err != nil {
+	if _, err := o.commands.tool(ctx, "ip", "addr", "replace", address, "dev", n.Bridge); err != nil {
 		return err
 	}
-	if _, err := tool(ctx, "ip", "link", "set", "dev", n.Bridge, "up"); err != nil {
+	if _, err := o.commands.tool(ctx, "ip", "link", "set", "dev", n.Bridge, "up"); err != nil {
 		return err
 	}
-	forwarding, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward")
+	forwarding, err := os.ReadFile(o.forwardingPath)
 	if err != nil {
 		return err
 	}
@@ -175,10 +193,10 @@ func ensureBridge(ctx context.Context, n Subnet) error {
 		return errors.New("enable net.ipv4.ip_forward on the host")
 	}
 	// Retain a per-network table while the subnet exists.
-	if _, err := tool(ctx, "nft", "list", "table", "inet", n.Bridge); err == nil {
+	if _, err := o.commands.tool(ctx, "nft", "list", "table", "inet", n.Bridge); err == nil {
 		return nil
 	}
-	nft, err := host.Tool("nft")
+	nft, err := o.commands.resolve("nft")
 	if err != nil {
 		return err
 	}
@@ -193,27 +211,28 @@ func ensureBridge(ctx context.Context, n Subnet) error {
  }
 }
 `, n.Bridge, n.Bridge, n.CIDR, n.Bridge, n.Bridge, n.CIDR, n.Bridge, n.Bridge, n.Bridge, n.Bridge)
-	cmd := exec.CommandContext(ctx, nft, "-f", "-")
-	cmd.Stdin = strings.NewReader(rules)
-	out, err := cmd.CombinedOutput()
+	out, err := o.commands.run(ctx, nft, []string{"-f", "-"}, strings.NewReader(rules))
 	if err != nil {
 		return fmt.Errorf("install subnet NAT: %w: %s", err, out)
 	}
 	return nil
 }
 func removeNetwork(n Subnet) error {
+	return (networkOperations{}).withDefaults().removeNetwork(n)
+}
+func (o networkOperations) removeNetwork(n Subnet) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if linkExists(n.Bridge) {
-		if err := ownBridge(n); err != nil {
+	if o.linkExists(n.Bridge) {
+		if err := o.ownBridge(n); err != nil {
 			return err
 		}
-		if _, err := tool(ctx, "ip", "link", "del", n.Bridge); err != nil {
+		if _, err := o.commands.tool(ctx, "ip", "link", "del", n.Bridge); err != nil {
 			return err
 		}
 	}
-	if _, err := tool(ctx, "nft", "list", "table", "inet", n.Bridge); err == nil {
-		_, err = tool(ctx, "nft", "delete", "table", "inet", n.Bridge)
+	if _, err := o.commands.tool(ctx, "nft", "list", "table", "inet", n.Bridge); err == nil {
+		_, err = o.commands.tool(ctx, "nft", "delete", "table", "inet", n.Bridge)
 		return err
 	}
 	return nil

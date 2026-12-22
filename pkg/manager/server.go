@@ -29,10 +29,11 @@ type state struct {
 type server struct {
 	sync.Mutex
 	state
-	running    map[string]*process
-	identities identityLookups
-	stopping   stopOperations
-	starting   startOperations
+	running             map[string]*process
+	identities          identityLookups
+	stopping            stopOperations
+	starting            startOperations
+	registeringNetworks networkRegistration
 }
 type peerKey struct{}
 

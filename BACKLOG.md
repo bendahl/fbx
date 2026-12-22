@@ -49,9 +49,12 @@ A single mutex covers dispatch, including potentially slow VM starts and stops. 
 The authorized eight-function Firecracker unit-test sequence is complete.
 See the [test plan](pkg/manager/firecracker_test_plan.md) and
 [verification evidence](STATE.md#verification). The separately authorized startup
-refactor preserves those cases and adds console ownership regressions;
-current results are recorded in the handover. Other manager and client testing
-remains proposed work and requires separate authorization.
+refactor preserves those cases and adds console ownership regressions. The
+separately authorized network unit tests now cover subnet/address bounds,
+registration, routing conflicts, bridge/firewall setup and cleanup with injected
+host effects; current results are recorded in the handover. Remaining manager and
+client testing requires separate authorization, including dispatch-level network
+deletion guards and real host network/firewall integration.
 
 The initial public-preview review measured 26.4% overall statement coverage and 7.3%
 for `pkg/manager`. Image operations, VM orchestration and the SSH client had
@@ -73,6 +76,19 @@ symlinks should be accepted or rejected before changing the implementation. If
 rejection is required, use a race-safe approach that preserves confinement and
 descriptor validation; a separate path check before opening is insufficient.
 No policy change is authorized by the current testing task.
+
+### FBX-015
+
+**Review route filtering and firewall lookup failures** · Idea
+
+Network unit tests characterize two existing policies in
+`pkg/manager/network.go`: an empty bridge exclusion also skips routes with no
+device, including during network registration; any failed nftables table lookup
+is treated as absence. Bridge setup consequently attempts installation after a
+lookup error, while removal can return success with the table retained, including
+on lookup timeout. Decide how missing-device routes and lookup errors should be
+handled before changing these policies. No policy change is authorized by the
+network testing task.
 
 ## Features under consideration
 

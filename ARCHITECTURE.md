@@ -316,6 +316,19 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   binary directories; execution collects combined diagnostics and explicitly
   inherits the open disk as child descriptor 3. Tests use recording functions or
   reexecute the Go test binary without running host utilities or changing ACLs.
+- **Network tests.** `pkg/manager/network_operations.go` supplies per-operation
+  trusted command lookup/execution and internal sysfs/forwarding paths. Native
+  wrappers preserve the existing host paths and command behavior; tests use real
+  temporary alias/forwarding files, recording commands and an owned test child.
+  Per-server registration operations isolate route checks, identity generation
+  and persistence, defaulting to the existing route query, token and atomic save.
+  Tests cover private subnet/IP bounds, route conflicts, owner scoping, bridge
+  ownership, firewall input, partial failures and retries. Virtual time checks
+  the five-second registration and ten-second removal contexts, plus caller
+  deadlines/cancellation during bridge setup. No host bridge, route, forwarding
+  or firewall changes are made by these unit tests. Existing route filtering and
+  firewall lookup-error policies are characterized under
+  [FBX-015](BACKLOG.md#fbx-015); this test work does not change those policies.
 - **Process cleanup.** `pkg/manager/cleanup.go` supplies per-process boundaries
   for TAP lookup/deletion, unmount and jail removal, with native defaults and no
   global test hooks. Tests use real files and an owned child process while
