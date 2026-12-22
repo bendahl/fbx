@@ -13,6 +13,51 @@ import (
 	"testing"
 )
 
+func TestIsRunning(t *testing.T) {
+	running := make(chan struct{})
+	exited := make(chan struct{})
+	close(exited)
+	for _, tc := range []struct {
+		name    string
+		entries map[string]*process
+		want    bool
+	}{
+		{name: "nil map"},
+		{name: "empty map", entries: map[string]*process{}},
+		{name: "missing entry", entries: map[string]*process{"other": {done: running}}},
+		{name: "nil entry", entries: map[string]*process{"vm": nil, "other": {done: running}}},
+		{name: "running process", entries: map[string]*process{"vm": {done: running}, "other": {done: exited}}, want: true},
+		{name: "exited process", entries: map[string]*process{"vm": {done: exited}, "other": {done: running}}},
+		// A nil completion channel cannot report an exit; document the current behavior.
+		{name: "nil completion channel", entries: map[string]*process{"vm": {}}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := server{running: tc.entries}
+			if got := s.isRunning("vm"); got != tc.want {
+				t.Fatalf("isRunning(vm) = %t; want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsRunningTracksProcessExit(t *testing.T) {
+	done := make(chan struct{})
+	s := server{running: map[string]*process{
+		"vm":    {done: done},
+		"other": {done: make(chan struct{})},
+	}}
+	if !s.isRunning("vm") {
+		t.Fatal("process reported stopped before its completion channel closed")
+	}
+	close(done)
+	if s.isRunning("vm") {
+		t.Fatal("process reported running after its completion channel closed")
+	}
+	if !s.isRunning("other") {
+		t.Fatal("one process exiting changed another process's running status")
+	}
+}
+
 func TestFirecrackerAPIOverUnixSocket(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "fc.sock")
 	l, err := net.Listen("unix", socket)

@@ -2,6 +2,16 @@
 
 ## Current focus
 
+Implement the authorized Firecracker unit tests one function at a time under
+[FBX-010](BACKLOG.md#fbx-010), following the
+[boundary and testability plan](pkg/manager/firecracker_test_plan.md). Step 1 adds
+`isRunning` tests for missing/nil entries, channel states, process exit and
+independent VM status. No production changes or helpers are needed. All required
+checks passed with Go 1.27.5; `isRunning` has 100% statement coverage. This step
+is ready for commit review. Wait for maintainer confirmation before committing
+and pushing, then continue with `copyBootAsset`. Later helpers must explain their
+testability purpose in comments.
+
 FBX is an experimental early alpha. Tag pushes now publish standalone
 `fbx-linux-amd64` and `fbx-linux-arm64` binaries to the tagged GitHub Release,
 with separate checksum and license assets. The workflow creates new releases or
@@ -37,6 +47,7 @@ remain deferred under [FBX-012](BACKLOG.md#fbx-012).
 
 | Evidence | Result |
 | --- | --- |
+| Firecracker tests, step 1: `isRunning` | Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Seven state cases plus an exit-transition/isolation test use only maps and channels. `isRunning` coverage is 100%; manager coverage is 8.4%, overall 39.3%. Full tests and coverage ran outside the sandbox, including the existing Unix-socket test; no host integration checks ran. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. The boundary plan is recorded under FBX-010; commit/push awaits confirmation. |
 | Ordered stack taskfiles | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 38.4% overall, 74.7% CLI, 100% configuration. Stack constructors are 100%; provisioning orchestration is 94.7%. Tests cover decoding/default preservation, listed file order across VMs, duplicate paths, absolute/relative paths, both provisioning flows, omitted/empty lists, blank strings, stopping a VM's later files after failure while attempting others, file-specific errors, legacy/scalar/invalid shapes, manager JSON exclusion, phase gating and offline multi-file/example plans. Documentation targets and diff checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; no live host operations were run. |
 | Provisioning tasks YAML key | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 37.3% overall, 72.8% CLI, 100% configuration. Command tests verify task ordering, all provisioner types, become flags, relative host paths, missing/empty/null lists, obsolete/singular keys, unknown fields, wrong types, multiple documents and invalid tasks. All three examples plan offline without a manager or SSH. Documentation link targets and diff checks passed. The existing manager Unix-socket test skips because the sandbox denies socket setup; live provisioning was not run. |
 | Stack start/stop and lifecycle regressions | Go 1.27.5: formatting, build, full tests, coverage and vet passed. Coverage: 35.5% overall, 64.4% CLI; stack constructors, shared startup/shutdown helpers and VM-name loading/validation are 100%. Tests cover both file flags, creation before startup, creation failures preventing startup, network/image-only startup, collected startup errors, stop selection and resource retention, missing/stopped/deleted VMs, manager failures, ignored creation settings on stop, invalid files/flags, help/completion and existing VM operations. Changed documentation links and sandbox Bash syntax passed. The manager Unix-socket test skips because the sandbox denies socket setup; no live host operations were run. |

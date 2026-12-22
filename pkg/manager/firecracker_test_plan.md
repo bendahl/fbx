@@ -1,0 +1,150 @@
+# Firecracker unit test plan
+
+Tracks the function-by-function work authorized under [FBX-010](../../BACKLOG.md#fbx-010).
+Complete one function, run the required checks, prepare its commit and wait for
+maintainer confirmation before committing and pushing. Continue to the next
+function only after that step. Step 1 is implemented and verified, awaiting
+commit review; subsequent steps are pending. The ACL adapter precedes cleanup
+tests because cleanup uses it.
+
+Use Go's standard testing tools, real temporary files and channels wherever
+possible. Unit tests must not require root, KVM, systemd or installed Firecracker.
+Introduce only small extractions and instance-owned dependency injection where
+host effects prevent isolated tests. Explain each helper's purpose and test seam
+in a comment. Avoid mutable package-level hooks and new dependencies.
+
+## 1. isRunning
+
+- Nil and empty maps, absent keys and nil entries report stopped.
+- Open completion channels report running; closed channels report stopped.
+- A nil completion channel currently reports running; document this behavior.
+- Closing one process's channel updates its status without affecting another.
+- Use maps and channels directly; no refactoring, processes or mocks.
+
+## 2. copyBootAsset
+
+- Verify exact copied contents and mode 0444 for ordinary input.
+- Exercise sizes 0, 1, 2, limit-1, limit and limit+1. The accepted range is
+  1 through 512 MiB inclusive. Assert oversized readers are consumed only through
+  limit+1 bytes, including for a much longer source.
+- If necessary, extract a private implementation accepting a small test limit;
+  keep and verify the production wrapper's fixed 512 MiB limit.
+- Existing files and symlinks must not be overwritten; missing parent directories
+  return errors. Test reader errors before and after partial output.
+- Use real temporary files and a small error/counting reader. Failed copies
+  currently leave the created file behind; changing this policy is separate work.
+- Do not add a filesystem abstraction just to force rare chmod or close failures.
+
+## 3. api
+
+- Assert exactly one request, including method, path, decoded JSON and content type.
+- Check success statuses 200, 204 and 299, rejection at 300 and representative
+  400/500 errors. Exercise the lower rejection branch with terminal status 101
+  and explicit connection closure.
+- Informational status 199 followed by 200 succeeds; 199 followed by connection
+  closure fails. A standalone informational response does not directly reach
+  FBX's status comparison because the HTTP transport waits for a final response.
+- Diagnostic body lengths 0, 1, 4095, 4096 and 4097 verify complete shorter bodies
+  and truncation at 4096 bytes. Preserve endpoint and status in every HTTP error.
+- Invalid JSON input or request construction fails before any request arrives.
+- Missing sockets, pre-canceled contexts and cancellation during a blocked request
+  return errors. Synchronize with channels and bound calls to prevent hangs.
+- Retain a real temporary Unix socket; no transport mock is needed. Record any
+  permission-based skip when the execution sandbox disallows sockets.
+
+## 4. freeIdentity
+
+- Select the first available identity, skip an occupied first identity, and select
+  the last when it is the only free one. Exercise candidates adjacent to both ends.
+- Assert lookup and return values stay within 60000 through 64999 inclusive:
+  never inspect or accept 59999 or 65000. Exhausting all 5000 candidates fails.
+- Skip identities held by tracked processes, including exited entries that have
+  not been removed, and candidates with an existing user or group.
+- Unexpected lookup errors must not make a candidate available. The current
+  behavior skips such candidates rather than returning their lookup error.
+- Inject only user/group lookups; use real maps and the production range.
+
+## 5. acl
+
+- Verify grant/removal arguments and the fixed target /proc/self/fd/3.
+- A small helper process reexecuting the Go test binary verifies the actual disk
+  is inherited as descriptor 3. A recording runner alone cannot establish this.
+- Missing tools, closed descriptors and command failures return errors; command
+  failures preserve exit information and diagnostics.
+- Extract only tool resolution/command execution as needed, supporting ExtraFiles.
+  Follow the existing per-operation runner pattern in pkg/disk; its runner cannot
+  be reused unchanged because it does not support inherited descriptors.
+- No numeric range or execution timeout is enforced by acl itself. Do not invent
+  one in its tests; identity selection owns the permitted UID/GID range.
+
+## 6. close
+
+- Normal cleanup kills and awaits a surviving process, removes its owned TAP,
+  unmounts the disk, removes the ACL, closes the disk and removes the jail.
+- Cover no process, already-exited and running processes; no, partial and complete
+  resource acquisition; missing TAPs; and TAPs not owned by this attempt.
+- Unmount success, EINVAL and ENOENT permit subsequent cleanup. Unexpected
+  unmount errors currently return early; characterize the remaining resources
+  before considering a change to that policy.
+- Verify cleanup ordering and combined errors from TAP deletion, ACL removal,
+  descriptor closure and jail removal where practical without broad filesystem
+  mocking.
+- Check the TAP command's five-second context and cancellation behavior using
+  controlled operations. The post-kill process wait currently has no timeout;
+  do not assume an upper bound on the whole cleanup operation.
+- Use real temporary directories/files, injecting only privileged effects and
+  process control. Keep the shared network outside per-VM cleanup.
+
+## 7. stop
+
+- A running process receives exactly SendCtrlAltDel. Exit during the grace period
+  permits cleanup; expiration triggers forced cleanup. API failure still cleans up.
+- Cover absent, exited and running processes plus stale registered resources.
+  Missing resources succeed; mismatching/unreadable TAP ownership blocks deletion.
+- Check the two-second API context, five-second grace period and five-second
+  stale-TAP command context. Exercise completion before and timeout at expiration
+  using controlled waits, not real multi-second sleeps.
+- If completion and timeout are simultaneously ready, assert safe cleanup without
+  requiring a particular select outcome.
+- Preserve VM definitions, saved disk data and shared networks. Return cleanup
+  failures and verify current removal of the running entry before cleanup finishes.
+- Use maps, channels and temporary directories; inject API, privileged operations
+  and waits as needed. Do not assume a seven-second total shutdown limit.
+
+## 8. start
+
+- Small extractions separate asset opening/validation and Firecracker configuration
+  from lifecycle orchestration. Use a temporary jail base and narrow instance-owned
+  dependencies for account lookup, host operations, process control and waits.
+- Normal startup launches the jailer and sends all six configuration requests in
+  order, registering the process only after InstanceStart succeeds.
+- Already-running starts have no effects. Previous-instance cleanup errors abort.
+- Real file fixtures cover missing files, symlinks, directories, FIFOs, hard links,
+  ownership mismatch and access modes. Link count 1 is accepted; 0 and 2 are
+  rejected. An open file subsequently unlinked supplies a zero-link fixture for
+  extracted validation without changing host ownership.
+- Check both architecture-specific console values, jailed paths, root/seed drive
+  flags, MAC and TAP. Minimum/maximum accepted CPU and memory values reach the API
+  unchanged. Resource rejection boundaries remain in config tests: CPU 0/1/32/33,
+  memory 127/128/1048576/1048577 MiB and disk -1/0/16384/16385 GiB.
+- Existing jails, missing release targets, asset/copy/ACL/mount/network/launch
+  failures each abort and clean only acquired resources. A pre-existing TAP must
+  never be deleted as owned by the failed attempt.
+- Socket readiness before the deadline proceeds; early process exit reports
+  diagnostics. Already-canceled contexts, shorter parent deadlines and expiry
+  while waiting prevent successful startup. Verify the 25-second context budget
+  never extends the parent deadline; it is not a hard limit on the whole start.
+- Control the 50 ms polling wait rather than using wall-clock sleeps. Do not
+  impose an ordering when exit and cancellation become ready simultaneously.
+- Fail each API step, including first and last: no subsequent requests, no running
+  registration and cleanup of owned resources. Preserve original and cleanup errors.
+- Process exit triggers cleanup; an older process's exit must not clean up a
+  replacement registered under the same key. Synchronize watcher tests explicitly.
+
+## Verification for each step
+
+Run formatting review, build, full tests, coverage, vet and govulncheck before
+requesting commit confirmation. Measure the function's statement coverage and
+review its assertions independently of that percentage. Keep checks runnable in
+ordinary Linux containers; record unavailable checks and socket skips. Real
+jailer, mount and network interoperability remains an opt-in host check.

@@ -44,9 +44,18 @@ A single mutex covers dispatch, including potentially slow VM starts and stops. 
 
 ### FBX-010
 
-**Expand lifecycle and privileged-manager tests** · Idea
+**Expand lifecycle and privileged-manager tests** · In progress for Firecracker unit tests; other expansion remains Idea
 
-The public-preview review measured 26.4% overall statement coverage and 7.3%
+The maintainer authorized function-by-function tests for `pkg/manager/firecracker.go`
+and small extractions with narrow dependency injection where necessary. Follow
+the [test plan](pkg/manager/firecracker_test_plan.md), including numeric boundaries,
+state transitions and partial cleanup. Implement one function, verify it, prepare
+its commit and wait for confirmation before committing and pushing; then proceed
+to the next function. Comment helpers to explain their purpose. Step 1 covers
+`isRunning` and is verified, awaiting commit confirmation; all later functions
+are pending.
+
+The initial public-preview review measured 26.4% overall statement coverage and 7.3%
 for `pkg/manager`. Image operations, VM orchestration and the SSH client had
 0% package coverage. Prioritize peer authorization, per-user ownership,
 persistence failures, partial-start cleanup and retry behavior when further
