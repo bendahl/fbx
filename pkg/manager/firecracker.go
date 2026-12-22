@@ -18,7 +18,6 @@ import (
 	"syscall"
 	"time"
 
-	"fbx/pkg/host"
 	"fbx/pkg/release"
 )
 
@@ -29,6 +28,7 @@ type process struct {
 	disk               *os.File
 	tapOwned           bool
 	identity           string
+	commands           processCommands
 }
 
 // identityLookups keeps account queries local to each server so allocation tests
@@ -258,13 +258,12 @@ func copyBootAssetContent(path string, dst io.Writer, src io.Reader) error {
 }
 
 func (p *process) acl(args ...string) error {
-	path, err := host.Tool("setfacl")
+	commands := p.commands.withDefaults()
+	path, err := commands.resolve("setfacl")
 	if err != nil {
 		return err
 	}
-	c := exec.Command(path, append(args, "/proc/self/fd/3")...)
-	c.ExtraFiles = []*os.File{p.disk}
-	b, err := c.CombinedOutput()
+	b, err := commands.run(context.Background(), path, append(args, "/proc/self/fd/3"), []*os.File{p.disk})
 	if err != nil {
 		return fmt.Errorf("VM disk ACL: %w: %s", err, b)
 	}

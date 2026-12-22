@@ -3,10 +3,10 @@
 Tracks the function-by-function work authorized under [FBX-010](../../BACKLOG.md#fbx-010).
 Complete one function, run the required checks, prepare its commit and wait for
 maintainer confirmation before committing and pushing. Continue to the next
-function only after that step. Steps 1 through 3 were committed and pushed as
-f3e1721, 55b9f37 and 2ceb2a7. Step 4 is implemented and verified, awaiting
-commit review; subsequent steps are pending. The ACL adapter precedes cleanup
-tests because cleanup uses it.
+function only after that step. Steps 1 through 4 were committed and pushed as
+f3e1721, 55b9f37, 2ceb2a7 and 6d85ae1. Step 5 is implemented and verified,
+awaiting commit review; subsequent steps are pending. The ACL adapter
+precedes cleanup tests because cleanup uses it.
 
 Use Go's standard testing tools, real temporary files and channels wherever
 possible. Unit tests must not require root, KVM, systemd or installed Firecracker.
@@ -89,8 +89,17 @@ in a comment. Avoid mutable package-level hooks and new dependencies.
 - Extract only tool resolution/command execution as needed, supporting ExtraFiles.
   Follow the existing per-operation runner pattern in pkg/disk; its runner cannot
   be reused unchanged because it does not support inherited descriptors.
+- The commented per-process processCommands seam and runProcessCommand adapter
+  live in command.go. Native defaults preserve trusted executable resolution,
+  combined diagnostics and context handling without mutable global overrides.
+- Verify grant/removal forwarding for identities 60000 and 64999, missing-tool
+  errors without execution, unchanged resolver errors and wrapped command errors.
+- Child fixtures verify the actual descriptor target, exit status 7, stdout and
+  stderr, and rejection of closed disks. Fixture commands have a test-only timeout.
 - No numeric range or execution timeout is enforced by acl itself. Do not invent
   one in its tests; identity selection owns the permitted UID/GID range.
+- Required checks passed; acl, withDefaults and runProcessCommand statement
+  coverage is 100%.
 
 ## 6. close
 

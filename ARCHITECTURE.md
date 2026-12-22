@@ -307,6 +307,11 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   `pkg/host`, fixes the locale to C, supports staging working directories and
   explicitly accepted exit codes, and preserves command diagnostics in errors.
   Public disk functions supply this runner; unit tests supply recording fakes.
+- **Manager commands.** Disk ACL changes use per-process command lookup and
+  execution in `pkg/manager/command.go`. Native lookup retains the trusted system
+  binary directories; execution collects combined diagnostics and explicitly
+  inherits the open disk as child descriptor 3. Tests use recording functions or
+  reexecute the Go test binary without running host utilities or changing ACLs.
 - **Concurrency.** The CLI locks starts by VM name. The manager serializes
   requests with a mutex and publishes registry updates by renaming a temporary
   `.state-*` file. Live status comes from supervised processes.

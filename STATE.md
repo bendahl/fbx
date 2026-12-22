@@ -5,15 +5,17 @@
 Implement the authorized Firecracker unit tests one function at a time under
 [FBX-010](BACKLOG.md#fbx-010), following the
 [boundary and testability plan](pkg/manager/firecracker_test_plan.md). Steps 1
-through 3 (`isRunning`, `copyBootAsset`, `api`) were committed and pushed as
-`f3e1721`, `55b9f37` and `2ceb2a7`. Step 4 adds deterministic `freeIdentity`
-tests in `pkg/manager/firecracker_identity_test.go`. The commented per-server
-`identityLookups` seam defaults to os/user and replaces only account queries in
-tests. Cases cover the full range and exhaustion, account collisions, typed and
-wrapped absence, unexpected lookup errors and tracked processes regardless of
-exit state. All required checks passed with Go 1.27.5; `freeIdentity` has 100%
-statement coverage. Step 4 is ready for commit review. Wait for confirmation
-before committing and pushing it, then continue with `acl`.
+through 4 were committed and pushed as `f3e1721`, `55b9f37`, `2ceb2a7` and
+`6d85ae1`. Step 5 adds `acl` tests in `pkg/manager/firecracker_acl_test.go` and
+the commented per-process command seam in `pkg/manager/command.go`. Tests cover
+grant/removal argument forwarding, lookup/execution failures, actual inherited
+descriptor 3, nonzero exits, combined diagnostics and closed disks. Child
+fixtures reexecute the Go test binary without running setfacl or changing host
+ACLs. Native tool resolution remains restricted to system binary directories;
+ACL execution still has no production timeout. All required checks passed with
+Go 1.27.5; `acl` and both command helpers have 100% statement coverage. Step 5
+is ready for commit review. Wait for confirmation before committing and pushing
+it, then continue with `close`.
 
 FBX is an experimental early alpha. Tag pushes now publish standalone
 `fbx-linux-amd64` and `fbx-linux-arm64` binaries to the tagged GitHub Release,
@@ -50,7 +52,8 @@ remain deferred under [FBX-012](BACKLOG.md#fbx-012).
 
 | Evidence | Result |
 | --- | --- |
-| Firecracker tests, step 4: `freeIdentity` | Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Deterministic lookups cover first/second/penultimate/last candidates, exclusion of 59999/65000, exhaustion of all 5000 identities, existing users/groups, wrapped typed absence, generic/wrong-type errors, unexpected lookup failures and tracked running/exited processes. Fully tracked pools exercise default/injected dependencies without account queries. `freeIdentity` coverage is 100%; manager coverage is 14.4%, overall 40.7%. Full tests and coverage ran outside the sandbox without API socket skips; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. Commit/push awaits confirmation. |
+| Firecracker tests, step 5: `acl` | Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Tests cover grant/removal arguments for 60000/64999, exact inherited-file forwarding, missing tools without execution, resolver/command errors, actual descriptor 3 in a child test process, exit status 7, stdout/stderr, closed disks, native defaults, cancellation and missing executables. `acl`, withDefaults and runProcessCommand have 100% statement coverage; manager coverage is 17.2%, overall 41.3%. No setfacl invocation or real ACL changes occur. Full tests and coverage ran outside the sandbox without API socket skips; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. Commit/push awaits confirmation. |
+| Firecracker tests, step 4: `freeIdentity` | Committed and pushed as `6d85ae1`. Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Deterministic lookups cover first/second/penultimate/last candidates, exclusion of 59999/65000, exhaustion of all 5000 identities, existing users/groups, wrapped typed absence, generic/wrong-type errors, unexpected lookup failures and tracked running/exited processes. Fully tracked pools exercise default/injected dependencies without account queries. `freeIdentity` coverage is 100%; manager coverage is 14.4%, overall 40.7%. Full tests and coverage ran outside the sandbox without API socket skips; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Firecracker tests, step 3: `api` | Committed and pushed as `2ceb2a7`. Go 1.27.5: formatting, build, full tests, coverage, vet, govulncheck and focused API race detection passed. Real Unix sockets cover exact request count/method/path/JSON/content type, terminal status 101, success endpoints 200/299 and adjacent values, rejection at 300, 199 with and without a final response, diagnostic lengths 0/1/4095/4096/4097, invalid JSON/method/URL, missing sockets, canceled/expired contexts and in-flight cancellation. A temporary no-op overlay failed the request-delivery assertion as expected. API coverage is 100%; manager coverage is 10.5%, overall 39.8%. Full tests and coverage ran outside the sandbox without socket skips; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Firecracker tests, step 2: `copyBootAsset` | Committed and pushed as `55b9f37`. Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Tests cover the real 1-byte/512-MiB inclusive size limits and adjacent values, bounded reads of oversized input, exact content, mode 0444, exclusive creation, symlink preservation, missing parents, reader/writer failures and private partial files. Both copyBootAsset and copyBootAssetContent have 100% statement coverage; manager coverage is 9.5%, overall 39.5%. Tests use temporary files, generated input, io.Discard and a closed pipe, with no external mocks or new dependencies. Full tests and coverage included the existing Unix-socket test outside the sandbox; host integration checks were not run. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. |
 | Firecracker tests, step 1: `isRunning` | Committed and pushed as `f3e1721`. Go 1.27.5: formatting, build, full tests, coverage, vet and govulncheck passed. Seven state cases plus an exit-transition/isolation test use only maps and channels. `isRunning` coverage is 100%; manager coverage is 8.4%, overall 39.3%. Full tests and coverage ran outside the sandbox, including the existing Unix-socket test; no host integration checks ran. Govulncheck found no affected symbols or imported packages, with 17 module advisories without affected calls. |
