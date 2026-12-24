@@ -24,6 +24,69 @@ recovery from interrupted creation or deletion, and limited boot failure
 diagnostics. See [BACKLOG.md](BACKLOG.md) for open work and
 [STATE.md](STATE.md) for the latest verification results.
 
+## Quickstart
+
+Run these steps as your regular user on a Debian/Ubuntu Linux host (amd64 or
+arm64) with KVM, TUN/TAP, systemd and cgroup v2 available. Have your SSH public
+key ready at `~/.ssh/id_ed25519.pub`, or adjust the key path below.
+
+1. Install the host tools.
+
+   ```bash
+   sudo apt-get update
+   sudo apt-get install -y curl ca-certificates iproute2 nftables acl xorriso e2fsprogs openssh-client
+   ```
+
+2. Download and install FBX for your user.
+
+   ```bash
+   # Download the binary for your host architecture.
+   arch=$(dpkg --print-architecture)
+   mkdir -p "$HOME/.local/bin"
+   curl -fL "https://github.com/bendahl/fbx/releases/latest/download/fbx-linux-${arch}" \
+     -o "$HOME/.local/bin/fbx"
+   chmod +x "$HOME/.local/bin/fbx"
+   export PATH="$HOME/.local/bin:$PATH"
+   ```
+
+3. Install Firecracker and start the manager.
+
+   ```bash
+   # Install Firecracker, its jailer and the FBX manager.
+   sudo "$(command -v fbx)" firecracker install
+   # Enable IPv4 forwarding until reboot.
+   sudo sysctl -w net.ipv4.ip_forward=1
+   sudo "$(command -v fbx)" firecracker start
+   ```
+
+4. Add your account to the group, then continue in the new shell.
+
+   ```bash
+   # The fbx group grants your CLI access to the manager's Unix socket.
+   sudo usermod -aG fbx "$USER"
+   newgrp fbx
+   ```
+
+5. Build your first image from Debian cloud.
+
+   ```bash
+   export PATH="$HOME/.local/bin:$PATH"
+   arch=$(dpkg --print-architecture)
+   fbx image create \
+     "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-${arch}.raw" \
+     debian:13
+   ```
+
+6. Create and start a local development VM with your public SSH key.
+
+   ```bash
+   fbx vm create dev --image debian:13 --mem 2048 --disk 8 --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)" && fbx vm start dev
+   ```
+
+Save the displayed guest sudo password. Once the guest finishes booting,
+connect with `ssh sandbox@<printed-IP>`. Keep `~/.local/bin` on your login
+shell's `PATH`.
+
 ## Help and Bash Completion
 
 Run `fbx --help` to list commands and `fbx help vm create` to see creation flags and examples.
