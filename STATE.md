@@ -2,16 +2,22 @@
 
 ## Current focus
 
-README now includes the approved Features section after the introduction and
-before Development Status. Five user-facing bullets cover isolated VMs,
-CLI/YAML workflows, reusable images and resource settings, networking and
-provisioning. The Quickstart follows Development Status with six copyable Bash
-blocks. Section placement, local links and consistency with the implementation
-passed review. Pre-commit checks with Go 1.27.5 passed: formatting, build,
-tests and coverage outside the sandbox, vet and govulncheck. The scan found no
-affected symbols or imported packages; 17 module advisories have no affected
-calls. No Go code changed. Quickstart Bash syntax and release/image naming were
-checked previously; host setup, VM boot and live download checks remain unrun.
+User guides now live in `doc/`, indexed by `doc/README.md`: installation, VMs,
+stacks (separate at the maintainer's request), networks, images and provisioning.
+The main README retains its introduction, Features, Development Status and
+Quickstart, then links the documentation and ends with Bash completion and the
+copyright/license footer. Architecture and sandbox installation links follow
+the new guide locations. No application behavior changed.
+
+Documentation verification passed: Go build, 71 local links/anchors, 37 Bash
+blocks, 72 CLI help/flag invocations, nine YAML snippets (six checked through
+the existing configuration decoder) and five offline provisioning plans.
+README overview/Quickstart preservation and footer order were checked.
+Pre-commit checks with Go 1.27.5 passed: formatting, build, tests and coverage
+outside the sandbox, vet and govulncheck. The scan found no affected symbols or
+imported packages; 17 module advisories have no affected calls. Host setup,
+downloads, VM boot and live provisioning were not run. The maintainer authorized
+committing and pushing the documentation reorganization.
 
 The approved network unit-test plan under [FBX-010](BACKLOG.md#fbx-010) is
 implemented in `pkg/manager/network{,_host,_commands}_test.go`.

@@ -20,8 +20,8 @@ privileged interface. Section 10 gives concrete checks for these goals.
   NoCloud, OpenSSH and sudo. The host uses e2fsprogs and xorriso.
 - **Implementation** — Go 1.27 (minimum 1.27.5), Cobra commands and flags, standard-library tests, YAML v4
   for configuration and `golang.org/x/crypto/bcrypt` for password hashing.
-  See [AGENTS.md](AGENTS.md) for development rules and [README.md](README.md)
-  for installation and usage.
+  See [AGENTS.md](AGENTS.md) for development rules and the
+  [documentation](doc/README.md) for installation and usage.
 
 ## 3. Context and scope
 

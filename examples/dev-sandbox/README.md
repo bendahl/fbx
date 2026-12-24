@@ -1,6 +1,6 @@
 # Development sandbox
 
-[Install FBX](../../README.md#install-on-the-host) and sign in again after
+[Install FBX](../../doc/install.md) and sign in again after
 joining the FBX group. Run the scripts from `examples/dev-sandbox` so their
 relative paths resolve correctly.
 
