@@ -1,16 +1,16 @@
 # FBX - Firecracker Sandboxes for Development
 
-FBX manages jailed Firecracker microVMs on a Linux host. Define VMs, images
-and networks with CLI commands or YAML files. You can use FBX to run a local
-development cluster or isolate workloads in lightweight VMs. The design draws
-on [Docker](https://www.docker.com/), [Vagrant](https://developer.hashicorp.com/vagrant)
-and [Ansible](https://www.ansible.com/).
+FBX orchestrates lightweight local development clusters and isolates workloads (like coding agents) securely using [Firecracker](https://firecracker-microvm.github.io/) micro VMs. 
+It will let you define VMs, images and networks via CLI commands or declaratively through YAML files.
+Basic VM provisioning via cloud-init and scripting is also included.
+The design draws on [Docker](https://www.docker.com/), [Vagrant](https://developer.hashicorp.com/vagrant) and [Ansible](https://www.ansible.com/).
 
-The CLI prepares images and provisions guests. The manager runs as a systemd
-service and controls host resources. Start it with `fbx firecracker start`
-before managing networks or VMs. Each running VM has its own jailed Firecracker
-process, API socket, writable disk and TAP device. VMs on the same named
-subnet share a bridge and can reach each other directly.
+For security reasons, fbx employs a client/server model in which the unprivileged client performs most operations.
+A manager instance, managed by systemd, acts as the server. It performs the privileged operations, such as starting jailed VM instances. 
+Communication between cli and the manager instance is done via a local Unix socket.
+Peers are authenticated using socket credentials (SO_PEERCRED).
+Each running VM has its own jailed Firecracker process, API socket, writable disk and TAP device. 
+VMs on the same named subnet share a bridge and can reach each other directly.
 
 ## Development Status
 
