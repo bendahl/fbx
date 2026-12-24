@@ -12,6 +12,14 @@ Peers are authenticated using socket credentials (SO_PEERCRED).
 Each running VM has its own jailed Firecracker process, API socket, writable disk and TAP device. 
 VMs on the same named subnet share a bridge and can reach each other directly.
 
+## Features
+
+- **Isolated development VMs** — Run local Firecracker microVMs, each with its own writable disk. Experiment, stop and restart without losing your work.
+- **CLI commands or YAML** — Create a single sandbox interactively or describe a development cluster in one file.
+- **Your images, your resources** — Prepare reusable cloud images, choose CPU, memory and disk capacity, and inject your SSH public key.
+- **Connected environments** — Group VMs on private networks with direct communication between guests and outbound internet access.
+- **Repeatable setup** — Configure guests through cloud-init, then automate setup with shell commands, scripts and file transfers.
+
 ## Development Status
 
 FBX is an experimental early alpha. The core CLI and manager features are

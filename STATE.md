@@ -2,16 +2,16 @@
 
 ## Current focus
 
-README now includes the approved Quickstart immediately after Development
-Status: six copyable Bash blocks cover user-local release installation, host
-tools, Firecracker/manager setup, temporary IPv4 forwarding, `fbx` membership
-with `newgrp`, a Debian cloud image and VM creation/start with a public SSH key.
-Section placement, Bash syntax, local README links and release/image naming
-checks passed; commands match the CLI. Pre-commit checks with Go 1.27.5 passed:
-formatting, build, tests (also outside the sandbox), coverage, vet and
-govulncheck. The scan found no affected symbols or imported packages; 17 module
-advisories have no affected calls. No host setup or VM boot was run, and the
-download endpoints were not live-verified. No Go code changed.
+README now includes the approved Features section after the introduction and
+before Development Status. Five user-facing bullets cover isolated VMs,
+CLI/YAML workflows, reusable images and resource settings, networking and
+provisioning. The Quickstart follows Development Status with six copyable Bash
+blocks. Section placement, local links and consistency with the implementation
+passed review. Pre-commit checks with Go 1.27.5 passed: formatting, build,
+tests and coverage outside the sandbox, vet and govulncheck. The scan found no
+affected symbols or imported packages; 17 module advisories have no affected
+calls. No Go code changed. Quickstart Bash syntax and release/image naming were
+checked previously; host setup, VM boot and live download checks remain unrun.
 
 The approved network unit-test plan under [FBX-010](BACKLOG.md#fbx-010) is
 implemented in `pkg/manager/network{,_host,_commands}_test.go`.
