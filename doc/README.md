@@ -20,17 +20,19 @@ these guides for the full command and configuration reference.
 | [Provisioning](provisioning.md) | Ordered taskfiles, Bash commands, scripts, uploads, downloads and guest sudo. |
 | [Architecture](../ARCHITECTURE.md) | Components, trust boundaries, manager protocol, resource lifecycles and storage layout. |
 
-## How FBX runs
+## Regular FBX Operation
 
-The regular-user CLI prepares images and guest disks and runs provisioning.
+Most operations are handled by the fbx cli. 
+It is typically executed with the permissions of your current user (non-root). 
+The fbx cli prepares images, guest disks, runs provisioning and manages stacks.
 A root manager supervised by systemd performs privileged networking and launches
 each VM through the Firecracker jailer. The CLI authenticates through a local
-Unix socket; the manager scopes VM and network operations to the calling UID.
+Unix socket. The manager scopes VM and network operations to the calling UID.
 See [installation](install.md#manager-access) for access setup.
 
-Use the same regular account and login home for resource management. Run only
-installation and service administration commands with sudo. Stack and taskfile
-examples below use local files you create; commands referencing `examples/`
+Use the same regular user account and login home for resource management. Run only
+installation and service (fbx manager/firecracker) administration commands with sudo. Stack and taskfile
+examples below use local files you create. Commands referencing `examples/`
 assume your working directory is the repository root.
 
 ```bash
