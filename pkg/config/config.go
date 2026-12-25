@@ -59,7 +59,8 @@ func (v *VM) Defaults() {
 		v.User = "sandbox"
 	}
 }
-func (v VM) Validate() error {
+
+func (v *VM) Validate() error {
 	if !ImageName(v.Image) || !Name(v.Network) {
 		return errors.New("expected an image name:tag and a valid network name")
 	}
@@ -74,6 +75,7 @@ func (v VM) Validate() error {
 	}
 	return nil
 }
+
 func Load(path string, out any) error {
 	f, err := os.Open(path)
 	if err != nil {
