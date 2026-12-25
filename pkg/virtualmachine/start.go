@@ -7,9 +7,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"fbx/pkg/config"
@@ -18,6 +16,8 @@ import (
 	"fbx/pkg/host"
 	"fbx/pkg/images"
 	"fbx/pkg/manager"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // vmLifecycle keeps host operations explicit so orchestration can be tested without KVM.
@@ -25,7 +25,7 @@ type vmLifecycle struct {
 	call        func(context.Context, manager.Request) (manager.Response, error)
 	home        func() (string, error)
 	uid         func() int
-	validateKey func(context.Context, string) error
+	validateKey func(string) error
 	stage       func(context.Context, string, string, manager.Instance) (string, error)
 	stderr      io.Writer
 }
@@ -81,7 +81,7 @@ func (lifecycle vmLifecycle) create(ctx context.Context, name string, spec confi
 		if _, err = os.Stat(filepath.Join(home, "images", spec.Image, "rootfs.ext4")); err != nil {
 			return manager.Instance{}, fmt.Errorf("registered image %s: %w", spec.Image, err)
 		}
-		if err = lifecycle.validateKey(ctx, spec.SSHKey); err != nil {
+		if err = lifecycle.validateKey(spec.SSHKey); err != nil {
 			return manager.Instance{}, err
 		}
 		res, err := lifecycle.call(ctx, manager.Request{Action: "vm-reserve", Name: name, Spec: spec})
@@ -131,18 +131,15 @@ func (lifecycle vmLifecycle) start(ctx context.Context, name string) (manager.In
 	}
 	return res.VM, nil
 }
-func validateKey(ctx context.Context, key string) error {
-	fields := strings.Fields(key)
-	if len(fields) < 2 || strings.ContainsAny(key, "\r\n") || (!strings.HasPrefix(fields[0], "ssh-") && !strings.HasPrefix(fields[0], "ecdsa-") && !strings.HasPrefix(fields[0], "sk-")) {
-		return errors.New("supply one OpenSSH public key with --ssh-pubkey or ssh_pubkey")
-	}
-	c := exec.CommandContext(ctx, "ssh-keygen", "-l", "-f", "/dev/stdin")
-	c.Stdin = strings.NewReader(key + "\n")
-	if err := c.Run(); err != nil {
-		return fmt.Errorf("invalid SSH public key: %w", err)
+
+func validateKey(key string) error {
+	_, err := ssh.ParsePublicKey([]byte(key))
+	if err != nil {
+		return err
 	}
 	return nil
 }
+
 func stage(ctx context.Context, base, target string, v manager.Instance) (string, error) {
 	var password string
 	var err error

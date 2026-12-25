@@ -54,7 +54,7 @@ func testLifecycle(t *testing.T) *lifecycleTest {
 				return manager.Response{}, nil
 			}
 		},
-		validateKey: func(_ context.Context, _ string) error {
+		validateKey: func(_ string) error {
 			f.events = append(f.events, "validate-key")
 			return f.fail["validate-key"]
 		},
@@ -280,7 +280,7 @@ func TestCreatePreservesStatErrors(t *testing.T) {
 
 func TestValidateKeyRejectsMalformedInput(t *testing.T) {
 	for _, key := range []string{"", "ssh-ed25519", "unsupported data", "ssh-ed25519 data\nsecond", "ssh-ed25519 data\r"} {
-		if err := validateKey(context.Background(), key); err == nil {
+		if err := validateKey(key); err == nil {
 			t.Fatal("malformed public key accepted")
 		}
 	}
