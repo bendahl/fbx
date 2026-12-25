@@ -15,7 +15,7 @@ import (
 )
 
 type lifecycleTest struct {
-	lifecycle
+	vmLifecycle
 	homePath string
 	events   []string
 	saved    manager.Instance
@@ -28,7 +28,7 @@ type lifecycleTest struct {
 func testLifecycle(t *testing.T) *lifecycleTest {
 	t.Helper()
 	f := &lifecycleTest{homePath: t.TempDir(), fail: make(map[string]error)}
-	f.lifecycle = lifecycle{
+	f.vmLifecycle = vmLifecycle{
 		uid:    func() int { return 1000 },
 		home:   func() (string, error) { return f.homePath, f.fail["home"] },
 		stderr: &f.output,

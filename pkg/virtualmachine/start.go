@@ -20,8 +20,8 @@ import (
 	"fbx/pkg/manager"
 )
 
-// lifecycle keeps host operations explicit so orchestration can be tested without KVM.
-type lifecycle struct {
+// vmLifecycle keeps host operations explicit so orchestration can be tested without KVM.
+type vmLifecycle struct {
 	call        func(context.Context, manager.Request) (manager.Response, error)
 	home        func() (string, error)
 	uid         func() int
@@ -30,8 +30,8 @@ type lifecycle struct {
 	stderr      io.Writer
 }
 
-func localLifecycle() lifecycle {
-	return lifecycle{
+func localLifecycle() vmLifecycle {
+	return vmLifecycle{
 		call: manager.Call, home: images.Home, uid: os.Geteuid,
 		validateKey: validateKey, stage: stage, stderr: os.Stderr,
 	}
@@ -48,14 +48,14 @@ func Start(ctx context.Context, name string) (manager.Instance, error) {
 	return localLifecycle().start(ctx, name)
 }
 
-func (l lifecycle) create(ctx context.Context, name string, spec config.VM) (manager.Instance, error) {
-	if l.uid() == 0 {
+func (lifecycle vmLifecycle) create(ctx context.Context, name string, spec config.VM) (manager.Instance, error) {
+	if lifecycle.uid() == 0 {
 		return manager.Instance{}, errors.New("create VMs as your regular account")
 	}
 	if !config.Name(name) {
 		return manager.Instance{}, fmt.Errorf("invalid VM name %q", name)
 	}
-	home, err := l.home()
+	home, err := lifecycle.home()
 	if err != nil {
 		return manager.Instance{}, err
 	}
@@ -71,7 +71,7 @@ func (l lifecycle) create(ctx context.Context, name string, spec config.VM) (man
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return manager.Instance{}, err
 	}
-	found, err := l.call(ctx, manager.Request{Action: "vm-get", Name: name})
+	found, err := lifecycle.call(ctx, manager.Request{Action: "vm-get", Name: name})
 	v := found.VM
 	if errors.Is(err, os.ErrNotExist) {
 		spec.Defaults()
@@ -81,10 +81,10 @@ func (l lifecycle) create(ctx context.Context, name string, spec config.VM) (man
 		if _, err = os.Stat(filepath.Join(home, "images", spec.Image, "rootfs.ext4")); err != nil {
 			return manager.Instance{}, fmt.Errorf("registered image %s: %w", spec.Image, err)
 		}
-		if err = l.validateKey(ctx, spec.SSHKey); err != nil {
+		if err = lifecycle.validateKey(ctx, spec.SSHKey); err != nil {
 			return manager.Instance{}, err
 		}
-		res, err := l.call(ctx, manager.Request{Action: "vm-reserve", Name: name, Spec: spec})
+		res, err := lifecycle.call(ctx, manager.Request{Action: "vm-reserve", Name: name, Spec: spec})
 		if err != nil {
 			return manager.Instance{}, err
 		}
@@ -97,12 +97,12 @@ func (l lifecycle) create(ctx context.Context, name string, spec config.VM) (man
 		if spec.Password != "" {
 			v.Spec.Password = spec.Password
 		}
-		password, err := l.stage(ctx, base, target, v)
+		password, err := lifecycle.stage(ctx, base, target, v)
 		if err != nil {
 			return manager.Instance{}, err
 		}
 		if password != "" {
-			fmt.Fprintf(l.stderr, "Guest sudo password for %s: %s\n", name, password)
+			fmt.Fprintf(lifecycle.stderr, "Guest sudo password for %s: %s\n", name, password)
 		}
 	} else if err != nil {
 		return manager.Instance{}, err
@@ -112,21 +112,21 @@ func (l lifecycle) create(ctx context.Context, name string, spec config.VM) (man
 	return v, nil
 }
 
-func (l lifecycle) start(ctx context.Context, name string) (manager.Instance, error) {
-	if l.uid() == 0 {
+func (lifecycle vmLifecycle) start(ctx context.Context, name string) (manager.Instance, error) {
+	if lifecycle.uid() == 0 {
 		return manager.Instance{}, errors.New("start VMs as your regular account")
 	}
 	if !config.Name(name) {
 		return manager.Instance{}, fmt.Errorf("invalid VM name %q", name)
 	}
-	res, err := l.call(ctx, manager.Request{Action: "vm-get", Name: name})
+	res, err := lifecycle.call(ctx, manager.Request{Action: "vm-get", Name: name})
 	if errors.Is(err, os.ErrNotExist) {
 		return manager.Instance{}, fmt.Errorf("VM %s does not exist; create it with fbx vm create or fbx stack create: %w", name, err)
 	}
 	if err != nil {
 		return manager.Instance{}, err
 	}
-	if _, err := l.call(ctx, manager.Request{Action: "vm-start", Name: name}); err != nil {
+	if _, err := lifecycle.call(ctx, manager.Request{Action: "vm-start", Name: name}); err != nil {
 		return manager.Instance{}, err
 	}
 	return res.VM, nil
