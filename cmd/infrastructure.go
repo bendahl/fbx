@@ -20,42 +20,26 @@ import (
 
 // operations connects CLI orchestration to the manager and user-owned assets.
 type operations struct {
-	call          func(context.Context, manager.Request) (manager.Response, error)
-	createVM      func(context.Context, string, config.VM) (manager.Instance, error)
-	startVM       func(context.Context, string) (manager.Instance, error)
-	provisionVM   func(*cobra.Command, []string, bool, bool, string) error
-	createImage   func(context.Context, string, config.Image) error
-	deleteImage   func(string) error
-	removeVMDisks func([]manager.Instance) error
+	call        func(context.Context, manager.Request) (manager.Response, error)
+	createVM    func(context.Context, string, config.VM) (manager.Instance, error)
+	startVM     func(context.Context, string) (manager.Instance, error)
+	deleteVM    func(context.Context, manager.Request) error
+	provisionVM func(*cobra.Command, []string, bool, bool, string) error
+	createImage func(context.Context, string, config.Image) error
+	deleteImage func(string) error
 }
 
 func localOperations() operations {
 	return operations{
 		call: manager.Call, createVM: virtualmachine.Create, startVM: virtualmachine.Start,
+		deleteVM:    virtualmachine.Delete,
 		provisionVM: provisionVM,
 		createImage: images.Create, deleteImage: images.Delete,
-		removeVMDisks: func(vms []manager.Instance) error { return removeVMDisks(vms, images.Home) },
 	}
-}
-
-func removeVMDisks(vms []manager.Instance, home func() (string, error)) error {
-	if len(vms) == 0 {
-		return nil
-	}
-	base, err := home()
-	if err != nil {
-		return err
-	}
-	var result error
-	for _, v := range vms {
-		result = errors.Join(result, os.RemoveAll(filepath.Join(base, "vms", v.ID)))
-	}
-	return result
 }
 
 func (ops operations) deleteVMs(ctx context.Context, request manager.Request) error {
-	res, err := ops.call(ctx, request)
-	return errors.Join(err, ops.removeVMDisks(res.VMs))
+	return ops.deleteVM(ctx, request)
 }
 
 func newStackCommand(ops operations) *cobra.Command {
@@ -77,7 +61,7 @@ func newStackFileCommand(action string, ops operations) *cobra.Command {
 	switch action {
 	case "start":
 		short = "Create infrastructure from a YAML file and start its VMs"
-		long = "Create all named networks, images and VMs in a YAML file, then start the listed VMs in alphabetical order using their saved settings. Creation stops at the first failure without starting any VMs. After creation succeeds, startup attempts every listed VM and returns all failures. With --provision, run each VM's taskfiles in their listed order after all VMs start successfully."
+		long = "Create all named networks, images and VMs in a YAML file, then start the listed VMs in alphabetical order using their saved settings. Creation injects unique SSH host keys into new VM disks and registers their public keys in known_hosts. Creation stops at the first failure without starting any VMs. After creation succeeds, startup attempts every listed VM and returns all failures. With --provision, run each VM's taskfiles in their listed order after all VMs start successfully."
 	case "provision":
 		short = "Provision VMs using taskfiles referenced in a YAML stack"
 		long = "Run each VM's taskfiles in their listed order, in alphabetical VM-name order. Relative taskfile paths resolve from the stack file directory. VMs with no taskfiles are skipped. A failed taskfile stops that VM's remaining files; other VMs are still attempted and failures are collected. Existing VMs must be running; resources are not created or started."
@@ -227,7 +211,7 @@ func (ops operations) deleteFile(cmd *cobra.Command, cfg config.File) error {
 	ctx := cmd.Context()
 	var result error
 	record := func(kind, name string, err error) {
-		if errors.Is(err, os.ErrNotExist) {
+		if err == os.ErrNotExist {
 			fmt.Fprintf(cmd.OutOrStdout(), "%s/%s already absent\n", kind, name)
 		} else if err != nil {
 			result = errors.Join(result, fmt.Errorf("delete %s %s: %w", kind, name, err))

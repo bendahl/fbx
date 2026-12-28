@@ -18,6 +18,7 @@ const Socket = "/run/fbx/manager.sock"
 type Request struct {
 	Action string
 	Name   string
+	ID     string
 	All    bool
 	Spec   config.VM
 	CIDR   string

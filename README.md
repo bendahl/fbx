@@ -27,9 +27,14 @@ implemented. Maintainer host testing confirmed jailed boot, SSH, shared
 networking, internet access and provisioning with two VMs, plus disk and IP
 persistence across a node reboot.
 
-Known limitations include disabled SSH host-key verification, incomplete
-recovery from interrupted creation or deletion, and limited boot failure
-diagnostics. See [BACKLOG.md](BACKLOG.md) for open work and
+The client generates a unique SSH host key for each new VM and injects it into
+its offline disk. Creation registers the public key in your `known_hosts`, and
+provisioning verifies it strictly. Deletion removes the VM's managed trust.
+Automated offline-disk checks pass. The maintainer confirmed working host-key
+injection, restart, deletion and migration of a legacy VM using manually
+generated `host.json`.
+Known limitations include incomplete recovery from interrupted creation and
+limited boot failure diagnostics. See [BACKLOG.md](BACKLOG.md) for open work and
 [STATE.md](STATE.md) for the latest verification results.
 
 ## Quickstart
@@ -91,7 +96,8 @@ key ready at `~/.ssh/id_ed25519.pub`, or adjust the key path below.
    fbx vm create dev --image debian:13 --mem 2048 --disk 8 --ssh-pubkey "$(cat ~/.ssh/id_ed25519.pub)" && fbx vm start dev
    ```
 
-Save the displayed guest sudo password. Once the guest finishes booting,
+Save the displayed guest sudo password. Creation has already registered the VM's
+public host key in `~/.ssh/known_hosts`. Once the guest finishes booting,
 connect with `ssh sandbox@<printed-IP>`. Keep `~/.local/bin` on your login
 shell's `PATH`.
 

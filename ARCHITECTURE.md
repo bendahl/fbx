@@ -101,8 +101,11 @@ sequenceDiagram
         M-->>C: Return saved definition
     end
     opt VM directory is missing
-        C->>C: Stage disk, boot files and seed
+        C->>C: Stage disk and inject a fresh SSH host keypair
+        C->>C: Verify injection and remove temporary private-key files
+        C->>C: Publish disk, public metadata, boot files and seed
     end
+    C->>C: Register public host key in known_hosts
     Note over C,M: fbx vm start
     C->>M: Look up existing VM
     M-->>C: Return saved definition or missing error
@@ -143,6 +146,25 @@ Named and `--all` startup retain their existing stop-on-first-error behavior.
 Startup returns when Firecracker accepts the boot action. Guest boot, cloud-init
 completion and SSH readiness can follow later.
 
+During client-side staging, `pkg/disk.InjectHostKey` generates a unique Ed25519
+server keypair and uses `debugfs` to install it in the unpublished ext4 disk.
+The files under `/etc/ssh` are root-owned, with private/public modes `0600` and
+`0644`. The injector reads back both files, verifies type/ownership/permissions,
+syncs the disk and removes all temporary private-key files before returning.
+Command files and diagnostics never include private-key contents. Injection or
+private-file cleanup failure prevents publication of the staged VM.
+
+The client publishes `host.json` (ID/name/IP/public key) atomically with the disk,
+then registers its IP and immutable `fbx-<id>` alias in the user's known_hosts,
+marked `fbx:<id>`. Retried creation preserves the disk and key; create/start can
+repair missing trust from public metadata, but reject conflicts. Cloud-init uses
+`ssh_deletekeys: false` and an empty `ssh_genkeytypes` list; sshd is configured
+for the injected Ed25519 key. Host keys never enter the seed or manager registry.
+Cloud-init stays enabled and the seed remains until deletion. No enrollment
+connection, guest helper, console publication or extra boot is required.
+Existing directories without public metadata require restoration or explicit
+recreation after backing up data; startup never changes their keys.
+
 ### 6.2 Shutdown and deletion
 
 The manager requests `SendCtrlAltDel`, waits up to five seconds after the
@@ -165,9 +187,16 @@ helper as `vm stop -f`. It requires a file containing at least one valid VM name
 ignores creation settings and image/network definitions, and retains all
 persistent resources. Manager operations and ownership checks are unchanged.
 
-On deletion, the manager first stops the VM and saves the registry without
-its entry. The CLI then removes the VM directory. A stopped VM continues to
-reserve its IP and prevents deletion of its network.
+Before releasing a VM, the CLI journals its public ID/name/IP/key under
+`~/.local/share/fcimages/deletions/<name>.json`. The manager stops the VM and saves
+the registry without its entry. Named lifecycle requests carry the immutable ID
+to reject stale requests against a replacement VM. The CLI removes only the
+matching managed known-hosts entry, then the VM directory, then the journal.
+Retries reconcile absent registrations, lost replies and partial cleanup without
+deleting a replacement's trust. Pending deletion blocks create/start of the same
+name. A stopped VM retains trust, reserves its IP and protects its network.
+Legacy/unprepared VMs can be deleted without host metadata only when no managed
+entry for that ID remains; missing metadata must not silently orphan trust.
 
 `fbx stack delete -f FILE` deletes listed VMs and disks before listed networks and
 images. It ignores absent resources, continues after individual errors and
@@ -183,7 +212,11 @@ an ordered top-level `tasks` list. Each named task selects one provisioner:
 Provisioning execution looks up a running VM, waits up to 30 seconds for SSH,
 then streams task output and stops on the first failure. Relative host paths
 resolve from the taskfile directory. Transfers run as the SSH user and skip
-symlinks.
+symlinks. The client checks saved public identity and managed known-hosts
+registration before asking for sudo credentials. All commands/transfers use
+strict host verification and the immutable alias, with automatic key updates and
+agent forwarding disabled. Provisioning does not modify trust. Host-key and
+login-authentication failures stop readiness retries immediately.
 
 VM YAML entries may reference separate taskfiles using a `taskfiles` list,
 alongside `image`. Absolute paths are used directly; relative paths resolve from
@@ -269,10 +302,14 @@ process and guests running until service shutdown.
 | `/var/lib/fbx/jails/<id>/` | Manager | Per-launch `console.log` and jail tree. The API socket is at `firecracker/<id>/root/api.sock` relative to this directory. |
 | `/var/tmp/fcrawimg/<uid>/` | User CLI | Raw cache and temporary `.raw-*` downloads. Template deletion retains the cache. |
 | `~/.local/share/fcimages/images/<name>:<tag>/` | User CLI | Template disk, kernel, initramfs and `source.json` until image deletion. |
-| `~/.local/share/fcimages/vms/<id>/` | User CLI | Writable `rootfs.ext4`, `kernel`, `initrd` and `seed.iso` until VM deletion. |
+| `~/.local/share/fcimages/vms/<id>/` | User CLI | Writable `rootfs.ext4`, `kernel`, `initrd`, `seed.iso` and public `host.json` until VM deletion. |
+| `~/.local/share/fcimages/deletions/<name>.json` | User CLI | Public recovery identity until known-hosts and VM-file cleanup complete. |
+| `~/.ssh/known_hosts` | User and CLI | Managed IP/instance host-key entries from creation until deletion; unrelated entries are preserved. |
 
 Image imports use sibling `.image-*` directories. The VM parent directory holds
-`.vm-*` and `.seed-*` staging directories and per-name `.<name>.lock` files.
+`.vm-*` and `.seed-*` staging directories and a per-user `.lifecycle.lock`.
+Injection uses a private `.host-key-*` directory inside unpublished staging and
+removes it before returning. The SSH directory contains `.fbx-known-hosts.lock`.
 
 ## 8. Crosscutting concepts
 
@@ -294,6 +331,9 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   contains a supplied bcrypt hash or one generated at cost 10. The CLI prints
   generated passwords once. The password field is excluded from manager JSON.
   Elevated tasks use guest sudo. `-K` prompts once for the guest password.
+  The client briefly handles each generated private host key during disk
+  injection. After successful injection, only the guest disk retains it; the
+  separate persistent client metadata and deletion journals contain public data.
 - **Configuration.** `vm create` takes per-VM CLI settings and applies defaults.
   Stack commands require explicit `--file` (`-f`) YAML files with named network,
   image and VM definitions. `vm start --file` and `vm stop --file`
@@ -356,9 +396,12 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
   for native launch, and use `testing/synctest` for the existing 50 ms polling and
   25-second context budget. No production timer or startup policy changes are
   introduced.
-- **Concurrency.** The CLI locks starts by VM name. The manager serializes
-  requests with a mutex and publishes registry updates by renaming a temporary
-  `.state-*` file. Live status comes from supervised processes.
+- **Concurrency and persistence.** The CLI serializes create/start/delete and
+  provisioning trust checks with a per-user lifecycle lock, and locks known-hosts
+  edits separately. Local metadata and trust edits use private temporary files,
+  atomic rename and file/directory sync. The manager serializes requests with a
+  mutex and durably publishes registry updates via a temporary `.state-*` file.
+  Live status comes from supervised processes.
 
 ## 9. Architectural decisions
 
@@ -370,6 +413,7 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
 | Tagged templates and independent disks | Permits reuse and independent deletion at the cost of per-VM disk space. |
 | JSON registry and in-memory process tracking | Keeps local persistence simple. Restarting the service requires starting guests again. |
 | NoCloud seed and explicit provisioning | Establishes guest access at boot and allows subsequent tasks to run independently. |
+| Client-generated per-VM SSH host keys | Offline disk injection establishes pinned trust before first boot, with only public identity retained outside the guest disk after successful creation. |
 
 ## 10. Quality requirements
 
@@ -383,8 +427,12 @@ Image imports use sibling `.image-*` directories. The VM parent directory holds
 
 ## 11. Risks and technical debt
 
-- Provisioning disables SSH host-key verification and discards known-hosts data.
-  A substituted endpoint could receive commands, files or a guest sudo password.
+- The maintainer confirmed working host-key injection, restart, deletion and
+  manual legacy migration using matching public metadata. Detailed cloud-init,
+  manager-service restart, provisioning and failure-recovery checks were not
+  separately reported. Offline extraction and injection are tested without root
+  or KVM. Trusted host-key installation cannot
+  establish that a guest image or a compromised guest is trustworthy.
 - Raw image verification depends on an optional digest. An unpinned URL can
   serve different content across hosts or cache rebuilds.
 - Reservation, disk creation and deletion span separate operations. Failures

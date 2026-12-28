@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"fbx/pkg/config"
+	"fbx/pkg/localstate"
 )
 
 const statePath = "/var/lib/fbx/state.json"
@@ -118,16 +119,24 @@ func (s *server) save() error {
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(data)
-	if err = errors.Join(err, f.Close()); err != nil {
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), statePath)
+	if err := os.Rename(f.Name(), statePath); err != nil {
+		return err
+	}
+	return localstate.SyncDir(filepath.Dir(statePath))
 }
 func (s *server) dispatch(ctx context.Context, uid int, r Request) (Response, error) {
 	var out Response
 	key := ownKey(uid, r.Name)
 	if r.Name != "" && !config.Name(r.Name) {
 		return out, errors.New("invalid name")
+	}
+	if r.ID != "" {
+		if v, ok := s.VMs[key]; ok && v.ID != r.ID {
+			return out, errors.New("VM identity changed; retry with the current reservation")
+		}
 	}
 	switch r.Action {
 	case "network-list":

@@ -71,6 +71,11 @@ images and networks not referenced by a VM. A network-only or image-only file
 is valid with `stack create` or `stack start`; it creates those resources without
 VM startup.
 
+Each newly prepared VM receives its own client-generated SSH host key, injected
+into its offline disk. Its public identity is registered in your `known_hosts`
+during creation and verified strictly during provisioning. Stack deletion uses
+the same recoverable trust cleanup as [VM deletion](vm.md#delete-vms).
+
 `stack create` leaves new VMs stopped and does not stop existing running VMs.
 It never provisions guests. `stack start` runs the same creation phase before
 starting the listed VMs in alphabetical order with saved settings. Already

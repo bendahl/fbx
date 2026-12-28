@@ -63,6 +63,43 @@ creates an instance or prepares a missing disk. Repeating creation preserves an
 existing VM definition and disk. To apply different settings, use a new VM name
 or delete and recreate the old VM, which removes its writable disk.
 
+## SSH host identity
+
+During creation, the client generates a fresh Ed25519 SSH server keypair and
+writes it directly into the unpublished, offline ext4 disk using `debugfs`.
+The private key is installed at `/etc/ssh/ssh_host_ed25519_key`, owned by root
+with mode `0600`; its public half has mode `0644`. These server keys are separate
+from the login public key supplied through `--ssh-pubkey`.
+
+The injector verifies both installed files and their ownership and permissions,
+then removes its temporary private-key files before creation continues. A cleanup
+failure prevents publication of the VM directory. The private key remains in the
+guest disk; the seed ISO contains no host key. Cloud-init preserves the injected
+identity, remains enabled, and the seed remains until VM deletion.
+
+Public metadata is saved in `~/.local/share/fcimages/vms/<id>/host.json` with the
+VM ID, name, address and public key. Creation adds the IP and immutable
+`fbx-<id>` alias to `~/.ssh/known_hosts`, marked with `fbx:<id>`. This enables
+strict verification on the first SSH connection without a bootstrap connection,
+console announcement or extra restart. Stopping and restarting retain the keys.
+
+Repeating create/start can repair a missing known-hosts registration from the
+saved public metadata. Conflicting or manually modified records require explicit
+resolution; FBX never silently replaces them. Provisioning only checks trust and
+does not repair it. Keep `host.json` with its corresponding disk when backing up
+or restoring VM data.
+
+Existing VM directories without `host.json` cannot be started or provisioned
+through this flow. A legacy VM can be migrated by manually preparing matching
+`host.json` metadata from its manager ID/name/IP and its existing Ed25519 public
+host key, verified through a trusted channel. Run `fbx vm start <name>` to
+register that identity; an already running VM stays running. The maintainer has
+confirmed this migration path. Alternatively, back up needed data and recreate
+the VM explicitly. FBX does not replace keys in an existing disk or trust a
+network scan automatically.
+If an earlier experimental version left managed trust without public metadata,
+restore that metadata or resolve its old managed entry before deletion.
+
 ## List and connect
 
 ```bash
@@ -135,6 +172,16 @@ fbx vm delete --all
 
 Delete accepts one name or `--all`; it has no `--file` flag. Use
 [`stack delete -f`](stack.md#stop-and-delete) for file-selected deletion.
+Deletion first saves public cleanup metadata under
+`~/.local/share/fcimages/deletions/<name>.json`. After the manager stops and
+unregisters the VM, the client removes only its matching managed `known_hosts`
+entry, removes its VM directory, and removes the journal last. Matching uses the
+immutable ID and expected public key, so unrelated entries and replacements at
+the same IP are preserved. A modified managed entry requires explicit resolution.
+Retry `fbx vm delete <name>` after an interruption; the journal allows cleanup
+even when the manager has already forgotten the VM. Pending cleanup blocks
+create/start for the same name.
+
 Images and networks remain registered after VM deletion. Delete VMs before
 trying to remove a network they reference; stopping them is insufficient.
 
@@ -149,9 +196,29 @@ and then start your saved VMs.
 Creation can reserve a VM before file preparation fails. Retry `vm create` with
 the same name to finish a reservation whose VM directory is missing. A
 [`stack create` or `stack start`](stack.md#retries-and-partial-failures) can also
-finish missing staging. Startup alone never repairs it. Interrupted creation
-and deletion recovery remains limited; see the
+finish missing staging. Startup alone never repairs it. Interrupted creation can
+still leave reservations or staging files; see the
 [backlog](../BACKLOG.md#fbx-002). Boot failure cleanup removes the console log.
 
 Next: [provision a running VM](provisioning.md), or manage a complete
 [stack](stack.md).
+
+## Verify host-key handling on a host
+
+Install matching CLI and manager builds and use a disposable VM on a configured
+Firecracker host. These steps are manual acceptance checks, not part of the
+unprivileged unit suite.
+
+1. Create a stopped VM. Check that `host.json` contains public metadata and that
+   `ssh-keygen -F <VM-IP>` finds its managed entry before boot. Check that the VM
+   directory has no `.host-key-*` directory or separate private-key file.
+2. Start the VM and connect as its configured guest user with
+   `ssh -o StrictHostKeyChecking=yes <guest-user>@<VM-IP>`. Confirm that
+   `/etc/ssh/ssh_host_ed25519_key.pub` matches the saved public identity and that
+   cloud-init completes successfully. Never print the private key.
+3. Stop/start the VM and restart the manager, then start it again. Confirm the
+   saved public identity is unchanged and provisioning, including sudo and file
+   transfer tasks, succeeds with strict verification.
+4. Delete the VM and confirm its managed entry, VM directory and deletion journal
+   are gone while unrelated trust remains. Recreate it at the same address and
+   confirm its new identity works. Check interrupted-deletion retries separately.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -31,7 +32,7 @@ func (l *operationLog) record(event string) error {
 }
 
 func (l *operationLog) operations() operations {
-	return operations{
+	ops := operations{
 		call: func(_ context.Context, r manager.Request) (manager.Response, error) {
 			event := r.Action
 			if r.Name != "" {
@@ -78,14 +79,15 @@ func (l *operationLog) operations() operations {
 			return l.record("image-create/" + name)
 		},
 		deleteImage: func(name string) error { return l.record("image-delete/" + name) },
-		removeVMDisks: func(vms []manager.Instance) error {
-			var result error
-			for _, v := range vms {
-				result = errors.Join(result, l.record("disk-delete/"+v.ID))
-			}
-			return result
-		},
 	}
+	ops.deleteVM = func(ctx context.Context, r manager.Request) error {
+		res, err := ops.call(ctx, r)
+		for _, v := range res.VMs {
+			err = errors.Join(err, l.record("disk-delete/"+v.ID))
+		}
+		return err
+	}
+	return ops
 }
 
 func runWithOperations(ops operations, args ...string) (string, error) {
@@ -290,53 +292,26 @@ func TestVMSelectionPreservesIndividualCommands(t *testing.T) {
 	}
 }
 
-func TestRemoveVMDisks(t *testing.T) {
-	base := t.TempDir()
-	for _, id := range []string{"remove", "keep"} {
-		path := filepath.Join(base, "vms", id)
-		if err := os.MkdirAll(path, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(path, "rootfs.ext4"), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	home := func() (string, error) { return base, nil }
-	for range 2 {
-		if err := removeVMDisks([]manager.Instance{{ID: "remove"}}, home); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(base, "vms", "remove")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("VM disk was retained")
-	}
-	if _, err := os.Stat(filepath.Join(base, "vms", "keep", "rootfs.ext4")); err != nil {
-		t.Fatal("unselected VM disk was removed")
-	}
-	failure := errors.New("home unavailable")
-	badHome := func() (string, error) { return "", failure }
-	if err := removeVMDisks(nil, badHome); err != nil {
-		t.Fatal("empty cleanup requires a home directory")
-	}
-	if err := removeVMDisks([]manager.Instance{{ID: "remove"}}, badHome); !errors.Is(err, failure) {
-		t.Fatal("home lookup failure lost")
+func TestDeleteDelegatesToRecoverableLifecycle(t *testing.T) {
+	failure := errors.New("cleanup pending")
+	request := manager.Request{Action: "vm-delete", All: true}
+	var selected manager.Request
+	ops := operations{deleteVM: func(_ context.Context, r manager.Request) error { selected = r; return failure }}
+	if err := ops.deleteVMs(t.Context(), request); !errors.Is(err, failure) || !reflect.DeepEqual(selected, request) {
+		t.Fatal("deletion selector or failure lost")
 	}
 }
 
-func TestDeleteCleansReleasedDisksOnPartialManagerFailure(t *testing.T) {
-	managerFailure := errors.New("another VM could not stop")
-	cleanupFailure := errors.New("disk could not be removed")
-	var cleaned []manager.Instance
-	vms := []manager.Instance{{Name: "first", ID: "one"}}
-	ops := operations{
-		call: func(context.Context, manager.Request) (manager.Response, error) {
-			return manager.Response{VMs: vms}, managerFailure
-		},
-		removeVMDisks: func(v []manager.Instance) error { cleaned = v; return cleanupFailure },
+func TestStackDeleteDistinguishesCleanupFailureFromAbsentVM(t *testing.T) {
+	log := new(operationLog)
+	ops := log.operations()
+	ops.deleteVM = func(context.Context, manager.Request) error {
+		return fmt.Errorf("cleanup metadata missing: %w", os.ErrNotExist)
 	}
-	err := ops.deleteVMs(context.Background(), manager.Request{Action: "vm-delete", All: true})
-	if !errors.Is(err, managerFailure) || !errors.Is(err, cleanupFailure) || !reflect.DeepEqual(cleaned, vms) {
-		t.Fatal("partial deletion lost released disks or failures")
+	file := infrastructureFile(t, "vm: {dev: {}}")
+	output, err := runWithOperations(ops, "stack", "delete", "-f", file)
+	if err == nil || !strings.Contains(err.Error(), "cleanup metadata missing") || strings.Contains(output, "already absent") {
+		t.Fatal("cleanup failure ignored as an absent VM")
 	}
 }
 

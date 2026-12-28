@@ -151,10 +151,15 @@ displayed when the VM disk was first created. Without the flag, elevated tasks
 use noninteractive sudo and fail if guest policy requires a password.
 
 SSH uses the configured guest username and VM IP, with OpenSSH keys or ssh-agent.
-Use `--identity` for an explicit private key. FBX's SSH client disables host-key
-verification, ignores SSH config files and leaves `known_hosts` untouched.
-Agent forwarding is disabled. See the
-[architecture risks](../ARCHITECTURE.md#11-risks-and-technical-debt).
+Use `--identity` for an explicit private login key. FBX verifies the server's
+injected host key strictly using the immutable VM alias and your
+`~/.ssh/known_hosts`. Provisioning checks the saved public metadata and managed
+entry before prompting for sudo credentials or sending task data. A missing or
+conflicting identity fails; retry create/start to repair missing registration,
+and resolve conflicts explicitly. Provisioning itself leaves trust unchanged.
+SSH config files and global known-hosts files are ignored, automatic host-key
+updates and agent forwarding are disabled. See
+[SSH host identity](vm.md#ssh-host-identity).
 
 ## Ordered taskfiles in a stack
 

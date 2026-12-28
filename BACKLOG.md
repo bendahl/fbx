@@ -16,19 +16,18 @@ Track open work here. [STATE.md](STATE.md) holds the current handover. [ARCHITEC
 
 **Recover cleanly from interrupted VM creation and deletion** · Idea
 
-The manager can persist a reservation before client-side staging succeeds. Deletion can release the registry entry before the CLI removes its disk. Review retry and recovery behavior in `pkg/virtualmachine/start.go`, `pkg/manager/server.go` and `cmd/infrastructure.go`.
+The manager can persist a reservation before client-side staging succeeds.
+Public identity and deletion journals now cover known-hosts registration retries
+and client cleanup after registry release, including lost responses and IP reuse.
+Broader interrupted-creation recovery (orphan staging files/reservations) and
+privileged cleanup failures remain open. Review `pkg/virtualmachine` and manager
+cleanup helpers. The completed host-authentication work is recorded in STATE.md.
 
 ### FBX-003
 
 **Preserve useful boot failure diagnostics** · Idea
 
 Jail cleanup removes `console.log`. Decide which failure details should remain available, who can read them and when they expire.
-
-### FBX-004
-
-**Review provisioning host authentication** · Idea
-
-The OpenSSH client skips host-key verification. Evaluate how to authenticate disposable guests before sending privileged provisioning commands or guest sudo credentials.
 
 ### FBX-005
 
@@ -56,12 +55,12 @@ host effects; current results are recorded in the handover. Remaining manager an
 client testing requires separate authorization, including dispatch-level network
 deletion guards and real host network/firewall integration.
 
-The initial public-preview review measured 26.4% overall statement coverage and 7.3%
-for `pkg/manager`. Image operations, VM orchestration and the SSH client had
-0% package coverage. Prioritize peer authorization, per-user ownership,
-persistence failures, partial-start cleanup and retry behavior when further
-test work is authorized. See `pkg/manager`, `pkg/images`,
-`pkg/virtualmachine` and `pkg/sshclient`.
+The initial public-preview review measured 26.4% overall statement coverage.
+Focused host-identity work now covers offline key injection, private-file cleanup,
+strict SSH verification, known-hosts conflicts, client staging and deletion
+recovery. Broader gaps remain in image operations, peer authorization, persistence
+failures and privileged lifecycle recovery. See `pkg/manager`, `pkg/images`,
+`pkg/virtualmachine` and `pkg/sshclient`; current measurements are in STATE.md.
 
 ### FBX-014
 

@@ -23,7 +23,7 @@ func TestStopFileStopsOnlyListedRunningVMs(t *testing.T) {
 				{Name: "first", Running: true},
 			}}
 			ops := log.operations()
-			ops.removeVMDisks = func([]manager.Instance) error {
+			ops.deleteVM = func(context.Context, manager.Request) error {
 				t.Fatal("stop must not invoke VM disk cleanup")
 				return nil
 			}

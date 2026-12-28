@@ -12,6 +12,7 @@ import (
 
 	"fbx/pkg/config"
 	"fbx/pkg/manager"
+	"fbx/pkg/sshclient"
 )
 
 type lifecycleTest struct {
@@ -27,7 +28,9 @@ type lifecycleTest struct {
 
 func testLifecycle(t *testing.T) *lifecycleTest {
 	t.Helper()
-	f := &lifecycleTest{homePath: t.TempDir(), fail: make(map[string]error)}
+	userHome := t.TempDir()
+	t.Setenv("HOME", userHome)
+	f := &lifecycleTest{homePath: filepath.Join(userHome, ".local", "share", "fcimages"), fail: make(map[string]error)}
 	f.vmLifecycle = vmLifecycle{
 		uid:    func() int { return 1000 },
 		home:   func() (string, error) { return f.homePath, f.fail["home"] },
@@ -41,6 +44,12 @@ func testLifecycle(t *testing.T) *lifecycleTest {
 			case "vm-get":
 				if f.saved.ID == "" {
 					return manager.Response{}, os.ErrNotExist
+				}
+				if f.saved.Name == "" {
+					f.saved.Name = r.Name
+				}
+				if f.saved.IP == "" {
+					f.saved.IP = "192.0.2.2"
 				}
 				return manager.Response{VM: f.saved}, nil
 			case "vm-reserve":
@@ -64,7 +73,10 @@ func testLifecycle(t *testing.T) *lifecycleTest {
 			if err := f.fail["stage"]; err != nil {
 				return "", err
 			}
-			return "", os.Mkdir(target, 0700)
+			if err := os.Mkdir(target, 0700); err != nil {
+				return "", err
+			}
+			return "", writeJSON(filepath.Join(target, "host.json"), sshclient.HostRecord{ID: v.ID, Name: v.Name, IP: v.IP, PublicKey: vmPublicKey(t)})
 		},
 	}
 	return f
@@ -159,19 +171,22 @@ func TestCreateFilesystemFailures(t *testing.T) {
 		t.Run(point, func(t *testing.T) {
 			f := testLifecycle(t)
 			path := filepath.Join(f.homePath, "vms")
+			if err := os.MkdirAll(f.homePath, 0700); err != nil {
+				t.Fatal(err)
+			}
 			if point != "base" {
-				if err := os.Mkdir(path, 0700); err != nil {
+				if err := os.MkdirAll(path, 0700); err != nil {
 					t.Fatal(err)
 				}
 				if point == "lock" {
-					path = filepath.Join(path, ".dev.lock")
+					path = filepath.Join(path, ".lifecycle.lock")
 				} else {
 					path = filepath.Join(path, "instance")
 					f.saved = manager.Instance{Name: "dev", ID: "instance"}
 				}
 			}
 			if point == "lock" {
-				if err := os.Mkdir(path, 0700); err != nil {
+				if err := os.MkdirAll(path, 0700); err != nil {
 					t.Fatal(err)
 				}
 			} else if err := os.WriteFile(path, nil, 0600); err != nil {
@@ -184,17 +199,17 @@ func TestCreateFilesystemFailures(t *testing.T) {
 	}
 }
 
-func TestStartOnlyStartsExistingInstance(t *testing.T) {
+func TestStartUsesPreparedIdentityWithoutStaging(t *testing.T) {
 	f := testLifecycle(t)
 	f.saved = manager.Instance{Name: "dev", ID: "instance", Spec: config.VM{CPU: 4}}
-	// No image or VM directory exists. Start must not prepare assets.
+	// Only public identity exists. Start must not prepare or replace disk assets.
+	saveTestHost(t, f, &f.saved)
 	v, err := f.start(context.Background(), "dev")
 	if err != nil || v.ID != "instance" || v.Spec.CPU != 4 || !reflect.DeepEqual(f.events, []string{"vm-get", "vm-start"}) {
 		t.Fatalf("events = %v, error = %v", f.events, err)
 	}
-	entries, err := os.ReadDir(f.homePath)
-	if err != nil || len(entries) != 0 {
-		t.Fatal("start created local assets")
+	if _, err := os.Stat(filepath.Join(f.homePath, "vms", f.saved.ID, "rootfs.ext4")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("start prepared disk assets")
 	}
 }
 
@@ -207,6 +222,7 @@ func TestStartMissingAndFailurePaths(t *testing.T) {
 	for _, point := range []string{"vm-get", "vm-start"} {
 		f := testLifecycle(t)
 		f.saved = manager.Instance{Name: "dev", ID: "instance"}
+		saveTestHost(t, f, &f.saved)
 		failure := errors.New("operation failed")
 		f.fail[point] = failure
 		if _, err := f.start(context.Background(), "dev"); !errors.Is(err, failure) {
@@ -267,7 +283,7 @@ func TestCreatePreservesStatErrors(t *testing.T) {
 	f := testLifecycle(t)
 	f.saved = manager.Instance{Name: "dev", ID: "instance"}
 	base := filepath.Join(f.homePath, "vms")
-	if err := os.Mkdir(base, 0700); err != nil {
+	if err := os.MkdirAll(base, 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("instance", filepath.Join(base, "instance")); err != nil {

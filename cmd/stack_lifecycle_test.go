@@ -71,7 +71,7 @@ func TestStackStopPreservesResourcesAndSkipsMissingVMs(t *testing.T) {
 			} {
 				log := &operationLog{vms: tc.vms}
 				ops := log.operations()
-				ops.removeVMDisks = func([]manager.Instance) error {
+				ops.deleteVM = func(context.Context, manager.Request) error {
 					t.Fatal("stack stop must not remove VM disks")
 					return nil
 				}

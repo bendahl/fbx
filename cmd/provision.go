@@ -13,7 +13,7 @@ import (
 	"fbx/pkg/config"
 	"fbx/pkg/manager"
 	"fbx/pkg/provisioner"
-	"fbx/pkg/sshclient"
+	"fbx/pkg/virtualmachine"
 
 	"github.com/spf13/cobra"
 )
@@ -69,7 +69,17 @@ func provisionVM(cmd *cobra.Command, args []string, ask, plan bool, identity str
 		if !res.VM.Running {
 			return errors.New("VM is stopped")
 		}
-		opts.Remote = sshclient.Client{User: res.VM.Spec.User, IP: res.VM.IP, Identity: identity}
+		client, err := virtualmachine.SSHClient(ctx, res.VM, identity)
+		if err != nil {
+			return err
+		}
+		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err = client.Wait(wait, "true")
+		cancel()
+		if err != nil {
+			return fmt.Errorf("wait for guest SSH: %w", err)
+		}
+		opts.Remote = client
 		for _, step := range cfg.Tasks {
 			if ask && step.Become {
 				opts.Password, err = readPassword()
@@ -110,20 +120,6 @@ func provisionVM(cmd *cobra.Command, args []string, ask, plan bool, identity str
 			return fmt.Errorf("%s: %w", step.Name, err)
 		}
 		tasks = append(tasks, task)
-	}
-	if !plan {
-		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		for {
-			if err := opts.Remote.Run(wait, "true", nil, nil, nil); err == nil {
-				break
-			}
-			select {
-			case <-wait.Done():
-				return fmt.Errorf("wait for guest SSH: %w", wait.Err())
-			case <-time.After(time.Second):
-			}
-		}
 	}
 	for i, task := range tasks {
 		step := cfg.Tasks[i]

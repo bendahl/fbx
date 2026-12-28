@@ -5,15 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"path/filepath"
-	"syscall"
+	"strings"
 
 	"fbx/pkg/config"
-	"fbx/pkg/disk"
-	"fbx/pkg/guest"
-	"fbx/pkg/host"
 	"fbx/pkg/images"
 	"fbx/pkg/manager"
 
@@ -63,12 +59,12 @@ func (lifecycle vmLifecycle) create(ctx context.Context, name string, spec confi
 	if err = os.MkdirAll(base, 0700); err != nil {
 		return manager.Instance{}, err
 	}
-	lock, err := os.OpenFile(filepath.Join(base, "."+name+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	unlock, err := lockLifecycle(ctx, home)
 	if err != nil {
 		return manager.Instance{}, err
 	}
-	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	defer unlock()
+	if err := checkPendingDeletion(home, name); err != nil {
 		return manager.Instance{}, err
 	}
 	found, err := lifecycle.call(ctx, manager.Request{Action: "vm-get", Name: name})
@@ -92,8 +88,14 @@ func (lifecycle vmLifecycle) create(ctx context.Context, name string, spec confi
 	} else if err != nil {
 		return manager.Instance{}, err
 	}
+	if !config.Name(v.ID) {
+		return manager.Instance{}, errors.New("invalid VM identity in manager response")
+	}
 	target := filepath.Join(base, v.ID)
-	if st, err := os.Stat(target); os.IsNotExist(err) {
+	if st, err := os.Lstat(target); os.IsNotExist(err) {
+		if v.Running {
+			return manager.Instance{}, errors.New("running VM assets are missing; stop and restore or recreate it")
+		}
 		if spec.Password != "" {
 			v.Spec.Password = spec.Password
 		}
@@ -109,6 +111,9 @@ func (lifecycle vmLifecycle) create(ctx context.Context, name string, spec confi
 	} else if !st.IsDir() {
 		return manager.Instance{}, errors.New("VM path is not a directory")
 	}
+	if err := registerHost(ctx, home, v); err != nil {
+		return manager.Instance{}, err
+	}
 	return v, nil
 }
 
@@ -119,6 +124,18 @@ func (lifecycle vmLifecycle) start(ctx context.Context, name string) (manager.In
 	if !config.Name(name) {
 		return manager.Instance{}, fmt.Errorf("invalid VM name %q", name)
 	}
+	home, err := lifecycle.home()
+	if err != nil {
+		return manager.Instance{}, err
+	}
+	unlock, err := lockLifecycle(ctx, home)
+	if err != nil {
+		return manager.Instance{}, err
+	}
+	defer unlock()
+	if err := checkPendingDeletion(home, name); err != nil {
+		return manager.Instance{}, err
+	}
 	res, err := lifecycle.call(ctx, manager.Request{Action: "vm-get", Name: name})
 	if errors.Is(err, os.ErrNotExist) {
 		return manager.Instance{}, fmt.Errorf("VM %s does not exist; create it with fbx vm create or fbx stack create: %w", name, err)
@@ -126,58 +143,22 @@ func (lifecycle vmLifecycle) start(ctx context.Context, name string) (manager.In
 	if err != nil {
 		return manager.Instance{}, err
 	}
-	if _, err := lifecycle.call(ctx, manager.Request{Action: "vm-start", Name: name}); err != nil {
+	if err := registerHost(ctx, home, res.VM); err != nil {
+		return manager.Instance{}, err
+	}
+	if _, err := lifecycle.call(ctx, manager.Request{Action: "vm-start", Name: name, ID: res.VM.ID}); err != nil {
 		return manager.Instance{}, err
 	}
 	return res.VM, nil
 }
 
 func validateKey(key string) error {
-	_, err := ssh.ParsePublicKey([]byte(key))
+	_, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(key))
 	if err != nil {
 		return err
 	}
+	if len(options) > 0 || len(rest) > 0 || strings.ContainsAny(key, "\r\n") {
+		return errors.New("supply one unadorned OpenSSH public key")
+	}
 	return nil
-}
-
-func stage(ctx context.Context, base, target string, v manager.Instance) (string, error) {
-	var password string
-	var err error
-	if v.Spec.Password == "" {
-		password, v.Spec.Password, err = guest.Password()
-		if err != nil {
-			return "", err
-		}
-	}
-	if err = v.Spec.Validate(); err != nil {
-		return "", err
-	}
-	stage, err := os.MkdirTemp(base, ".vm-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(stage)
-	image := filepath.Join(filepath.Dir(base), "images", v.Spec.Image)
-	if _, err = disk.Import(ctx, filepath.Join(image, "rootfs.ext4"), filepath.Join(stage, "rootfs.ext4"), v.Spec.Disk); err != nil {
-		return "", err
-	}
-	for _, asset := range []string{"kernel", "initrd"} {
-		if err = disk.CopyAsset(ctx, filepath.Join(image, asset), filepath.Join(stage, asset), 0600); err != nil {
-			return "", err
-		}
-	}
-	private, err := os.MkdirTemp(base, ".seed-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(private)
-	xorriso, err := host.Tool("xorriso")
-	if err != nil {
-		return "", err
-	}
-	prefix := netip.MustParsePrefix(v.CIDR)
-	if err = guest.WriteSeed(ctx, xorriso, private, filepath.Join(stage, "seed.iso"), "fbx-"+v.ID, v.MAC, v.Spec, netip.MustParseAddr(v.IP), prefix.Addr().Next(), prefix); err != nil {
-		return "", err
-	}
-	return password, os.Rename(stage, target)
 }

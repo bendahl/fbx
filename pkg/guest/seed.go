@@ -3,13 +3,13 @@ package guest
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 
 	"fbx/pkg/config"
 	"go.yaml.in/yaml/v4"
-	"net/netip"
 )
 
 type cloudUser struct {
@@ -34,13 +34,14 @@ func WriteSeed(ctx context.Context, xorriso, staging, output, id, mac string, cf
 	}{
 		{"meta-data", "", map[string]string{"instance-id": id, "local-hostname": id}},
 		{"user-data", "#cloud-config\n", map[string]any{
-			"disable_root":   true,
-			"ssh_pwauth":     false,
-			"ssh_deletekeys": true,
+			"disable_root":    true,
+			"ssh_pwauth":      false,
+			"ssh_deletekeys":  false,
+			"ssh_genkeytypes": []string{},
 			"write_files": []map[string]string{{
 				"path":        "/etc/ssh/sshd_config.d/00-firecracker-sandbox.conf",
 				"permissions": "0644",
-				"content":     "AuthenticationMethods publickey\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n",
+				"content":     "HostKey /etc/ssh/ssh_host_ed25519_key\nHostKeyAlgorithms ssh-ed25519\nAuthenticationMethods publickey\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n",
 			}},
 			"users":  []cloudUser{account},
 			"runcmd": [][]string{{"systemctl", "enable", "--now", "ssh.service"}},
@@ -73,5 +74,5 @@ func WriteSeed(ctx context.Context, xorriso, staging, output, id, mac string, cf
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("create NoCloud seed: %w: %s", err, output)
 	}
-	return nil
+	return os.Chmod(output, 0600)
 }
