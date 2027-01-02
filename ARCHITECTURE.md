@@ -346,15 +346,18 @@ removes it before returning. The SSH directory contains `.fbx-known-hosts.lock`.
   running VMs while retaining persistent resources; `stack delete` removes only
   resources explicitly listed in the file. The file defines the stack; there is
   no separate stack registry or ownership record.
-- **VM name completion.** Cobra argument callbacks for `vm start`, `vm stop` and
-  `vm delete` use the existing peer-scoped `vm-list` operation. Start suggests
-  stopped registrations, stop suggests running ones, and delete suggests both,
-  sorted and filtered by the typed prefix. Completion only queries the manager;
-  it does not inspect local VM assets or execute lifecycle operations. A name or
-  an explicit `--all`/`--file` selector suppresses further name suggestions.
-  YAML flag-value completion is retained. Queries inherit the command context
-  with a one-second maximum; failures return Cobra's error directive without
-  printing manager errors or enabling filesystem fallback.
+- **Resource name completion.** Cobra argument callbacks share selector guards,
+  prefix filtering, sorting and error/no-file directives. `vm start`, `vm stop`
+  and `vm delete` use the existing peer-scoped `vm-list` operation: start suggests
+  stopped registrations, stop suggests running ones, and delete suggests both.
+  `network delete` uses the peer-scoped `network-list` operation and suggests
+  registered networks; the manager still rejects deletion of referenced ones.
+  `image delete` uses `images.List` for valid local `name:tag` directories and
+  does not contact the manager. Completion never executes lifecycle operations.
+  A name or explicit `--all`/`--file` selector suppresses further name suggestions;
+  YAML flag-value completion is retained. Manager queries inherit the command
+  context with a one-second maximum. Listing failures return Cobra's error
+  directive without printing source errors or enabling filesystem fallback.
 - **Disk tools.** Disk operations inject a private command runner per operation.
   The production runner in `pkg/disk/command.go` resolves utilities through
   `pkg/host`, fixes the locale to C, supports staging working directories and

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -18,19 +17,7 @@ import (
 
 func runVMCompletion(t *testing.T, ops operations, args ...string) string {
 	t.Helper()
-	root := newRootCommand(ops)
-	var output, diagnostics bytes.Buffer
-	root.SetOut(&output)
-	root.SetErr(&diagnostics)
-	root.SetArgs(append([]string{"__complete", "vm"}, args...))
-	if err := root.Execute(); err != nil {
-		t.Fatalf("completion failed: %v: %s", err, diagnostics.String())
-	}
-	// Cobra emits one diagnostic line; the callback should not print errors or VM details.
-	if !strings.HasPrefix(diagnostics.String(), "Completion ended with directive: ") || strings.Count(diagnostics.String(), "\n") != 1 {
-		t.Fatalf("unexpected completion diagnostics: %q", diagnostics.String())
-	}
-	return output.String()
+	return runCompletion(t, ops, append([]string{"vm"}, args...)...)
 }
 
 func TestVMNameCompletion(t *testing.T) {

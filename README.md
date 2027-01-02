@@ -118,10 +118,14 @@ source <(fbx completion bash)
 
 VM name completion queries the manager for your registered VMs: `fbx vm start`
 suggests stopped VMs, `fbx vm stop` suggests running VMs, and `fbx vm delete`
-suggests both. Names are filtered by the prefix you type. No VM names are
-suggested after a name, `--all`, or `--file`; `--file` retains YAML file completion.
-If the manager is unavailable or takes more than one second to respond, no VM
-names are suggested.
+suggests both. `fbx network delete` suggests your registered network names.
+`fbx image delete` suggests locally registered `name:tag` templates and works
+without the manager.
+
+Names are sorted and filtered by the prefix you type. No resource names are
+suggested after a name or `--all`. VM `--file` selection also suppresses name
+suggestions while retaining YAML file completion. If a listing fails, no names
+are suggested; manager queries time out after one second.
 
 Copyright 2026 Benjamin Dahlmanns.
 

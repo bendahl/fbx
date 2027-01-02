@@ -33,9 +33,10 @@ func newImageCommand() *cobra.Command {
 
 	var all bool
 	remove := &cobra.Command{
-		Use:   "delete [name:tag]",
-		Short: "Delete registered image templates",
-		Args:  nameOrAll(&all),
+		Use:               "delete [name:tag]",
+		Short:             "Delete registered image templates",
+		Args:              nameOrAll(&all),
+		ValidArgsFunction: completeImageNames(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if all {
 				return deleteAllImages(cmd)

@@ -8,14 +8,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newNetworkCommand() *cobra.Command {
+func newNetworkCommand(ops operations) *cobra.Command {
 	group := commandGroup("network", "Manage VM networks")
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "List registered networks",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			result, err := manager.Call(cmd.Context(), manager.Request{Action: "network-list"})
+			result, err := ops.call(cmd.Context(), manager.Request{Action: "network-list"})
 			if err != nil {
 				return err
 			}
@@ -30,7 +30,7 @@ func newNetworkCommand() *cobra.Command {
 		Short: "Register a network",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, err := manager.Call(cmd.Context(), manager.Request{
+			_, err := ops.call(cmd.Context(), manager.Request{
 				Action: "network-create", Name: args[0], CIDR: args[1],
 			})
 			return err
@@ -39,9 +39,10 @@ func newNetworkCommand() *cobra.Command {
 
 	var all bool
 	remove := &cobra.Command{
-		Use:   "delete [name]",
-		Short: "Delete unused networks",
-		Args:  nameOrAll(&all),
+		Use:               "delete [name]",
+		Short:             "Delete unused networks",
+		Args:              nameOrAll(&all),
+		ValidArgsFunction: ops.completeNetworkNames(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			request := manager.Request{Action: "network-delete", All: all}
 			if all {
@@ -51,7 +52,7 @@ func newNetworkCommand() *cobra.Command {
 			} else {
 				request.Name = args[0]
 			}
-			_, err := manager.Call(cmd.Context(), request)
+			_, err := ops.call(cmd.Context(), request)
 			return err
 		},
 	}

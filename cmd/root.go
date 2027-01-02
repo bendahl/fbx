@@ -24,7 +24,7 @@ func newRootCommand(ops operations) *cobra.Command {
 			return manager.Serve(cmd.Context())
 		},
 	}
-	root.AddCommand(newFirecrackerCommand(), newManagerCommand(), newVMCommand(ops), newImageCommand(), newNetworkCommand(), newVersionCommand(), newStackCommand(ops), serve)
+	root.AddCommand(newFirecrackerCommand(), newManagerCommand(), newVMCommand(ops), newImageCommand(), newNetworkCommand(ops), newVersionCommand(), newStackCommand(ops), serve)
 	return root
 }
 
