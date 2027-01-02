@@ -116,6 +116,13 @@ With `bash-completion` installed, load completions in the current Bash session:
 source <(fbx completion bash)
 ```
 
+VM name completion queries the manager for your registered VMs: `fbx vm start`
+suggests stopped VMs, `fbx vm stop` suggests running VMs, and `fbx vm delete`
+suggests both. Names are filtered by the prefix you type. No VM names are
+suggested after a name, `--all`, or `--file`; `--file` retains YAML file completion.
+If the manager is unavailable or takes more than one second to respond, no VM
+names are suggested.
+
 Copyright 2026 Benjamin Dahlmanns.
 
 FBX is licensed under the [Apache License, Version 2.0](LICENSE).
